@@ -28,7 +28,8 @@ sqlc generate  →  models/codegen_request.json (sqlc.request/v1, foreign)
 - **Interface first.** M1 ends by freezing `docs/interface.md`. After that a
   change to what an app writes or gets back is an amendment.
 - **Versions.** The first usable release is `v0.1.0`. `v1.0.0` is
-  epistemer's call. Moving zp onto neozp is out of neozp's scope (told
+  epistemer's call. It waits until Confab uses models's whole surface with no open bug or
+  contradiction finding against it ([neozp D2](https://github.com/epistemer/neozp/blob/main/docs/decisions.md)). Moving zp onto neozp is out of neozp's scope (told
   2026-11-16): no item here plans or waits for it, and zp stays only a
   record of what the framework must do.
 - **Sizes.** S is up to 1 day, M is 2–3 days, for one developer without AI
