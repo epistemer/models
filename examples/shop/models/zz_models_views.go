@@ -19,7 +19,8 @@ type Listings interface {
 var _ Listings = (*Queries)(nil)
 
 // ListShopOrderListView returns the rows of shop_order_list_view
-// that src selects, and how many rows its search and filters match.
+// that src selects, and how many rows its search and filters match (-1 when
+// the query sets NoTotal).
 func (q *Queries) ListShopOrderListView(ctx context.Context, src listing.Source) ([]ShopOrderListView, int64, error) {
 	lq := src.ListingQuery()
 	rowsSQL, countSQL, args, err := listing.Build(lq, "shop_order_list_view", []string{
@@ -52,6 +53,10 @@ func (q *Queries) ListShopOrderListView(ctx context.Context, src listing.Source)
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
+	}
+	// A query that doesn't want the total gets -1 (A6).
+	if lq.NoTotal {
+		return items, -1, nil
 	}
 	// The rows tell the total when they end the listing.
 	n := len(items)

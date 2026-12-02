@@ -167,6 +167,17 @@ func TestListings(t *testing.T) {
 		{"offset without a limit", listing.Query{Sort: byID, Offset: 3}, []int64{13, 14}, 5, false},
 		{"offset past the end without a limit", listing.Query{Sort: byID, Offset: 10}, nil, 5, true},
 		{"no match with a limit", listing.Query{Filters: []listing.Filter{filter("id", listing.Gt, 99)}, Limit: 2}, nil, 0, false},
+		// A6: NoTotal runs no count, and the total is -1 even when the rows
+		// would have told it.
+		{"no total, a page that would count", listing.Query{Sort: byID, Limit: 2, NoTotal: true}, []int64{10, 11}, -1, false},
+		{"no total, the whole listing", listing.Query{Sort: byID, NoTotal: true}, []int64{10, 11, 12, 13, 14}, -1, false},
+		{"no total, a short last page", listing.Query{Sort: byID, Limit: 2, Offset: 4, NoTotal: true}, []int64{14}, -1, false},
+		{"no total, past the end", listing.Query{Sort: byID, Limit: 2, Offset: 10, NoTotal: true}, nil, -1, false},
+		{"no total, no match", listing.Query{Filters: []listing.Filter{filter("id", listing.Gt, 99)}, Limit: 2, NoTotal: true}, nil, -1, false},
+		{"no total, a search and a filter", listing.Query{
+			Search: "r-1", SearchIn: []string{"email", "order"},
+			Filters: []listing.Filter{filter("status", listing.Eq, "paid")}, Sort: byID, Limit: 2, NoTotal: true,
+		}, []int64{10, 12}, -1, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			db.counts = 0

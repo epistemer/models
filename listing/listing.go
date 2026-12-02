@@ -21,6 +21,7 @@ type Query struct {
 	Sort     []Sort   // in order
 	Limit    int      // 0: no limit
 	Offset   int
+	NoTotal  bool // don't count the rows that match; List<Type> returns a total of -1 (A6); a Source that copies a Query field by field must copy this too
 }
 
 // Filter keeps the rows whose Column compares to Value by Op.
@@ -76,7 +77,9 @@ func bad(format string, a ...any) error {
 
 // Build returns the statement for a page of relation's rows and the
 // statement counting the rows that match, with their arguments. For
-// generated code. Both statements take the same arguments.
+// generated code. Both statements take the same arguments. Build ignores
+// q.NoTotal (A6): the generated List<Type> just doesn't run the count, so
+// code generated before A6 still works with a newer listing package.
 func Build(q Query, relation string, columns []string) (rows, count string, args []any, err error) {
 	if relation == "" || strings.ContainsRune(relation, 0) {
 		return "", "", nil, bad("relation %q", relation)

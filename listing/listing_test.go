@@ -63,6 +63,17 @@ func TestBuild(t *testing.T) {
 			rows:  `SELECT "id", "status", "order", "note" FROM "order_view" OFFSET 5`,
 			count: `SELECT count(*) FROM "order_view"`,
 		},
+		{
+			name: "no total, a page and a filter",
+			q: listing.Query{
+				Filters: []listing.Filter{{Column: "status", Op: listing.Eq, Value: "paid"}},
+				Limit:   10, NoTotal: true,
+			},
+			// Build ignores NoTotal: List<Type> just doesn't run the count.
+			rows:  `SELECT "id", "status", "order", "note" FROM "order_view" WHERE "status" = $1 LIMIT 10`,
+			count: `SELECT count(*) FROM "order_view" WHERE "status" = $1`,
+			args:  []any{"paid"},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
