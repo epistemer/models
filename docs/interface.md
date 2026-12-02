@@ -318,8 +318,10 @@ func (q *Queries) ListOrderSummaryView(ctx context.Context, src listing.Source) 
   `Offset` plus the number of rows. Otherwise the count runs; when rows
   came back, the total is never less than `Offset` plus their number. The
   two statements share no transaction.
-- A query with `NoTotal` set (A6) never runs the count, and the total is
-  `-1`, whatever the rows say. A caller that sets it doesn't read the total.
+- A query with `NoTotal` set (A6) never runs the count, and on success the
+  total is `-1`, whatever the rows say (an error still returns `0`). A
+  caller that sets it doesn't read the total. A `Source` that copies a
+  `Query` field by field must copy `NoTotal`, or its callers get the count.
 - An app embeds `Listings` in its own interface:
   `type Q interface { Querier; Listings }`.
 
@@ -1086,12 +1088,18 @@ NoTotal bool // don't count the rows that match; List<Type> returns a total of -
 ```
 
 - The zero value keeps today's behaviour, so nothing existing changes.
-- With `NoTotal`, `List<Type>` runs the rows statement only and returns `-1`
-  as the total, even when the rows would have told it (a short last page).
-  One rule is easier to rely on than a total that is sometimes there.
-- `listing.Build` returns an empty count statement when `q.NoTotal` is set;
-  nothing will run it. Its arguments and the rows statement are unchanged.
-- `NoTotal` is not an `ErrQuery`: it holds with any `Limit` and `Offset`.
+- With `NoTotal`, `List<Type>` runs the rows statement only and, on
+  success, returns `-1` as the total, even when the rows would have told it
+  (a short last page). A caller that sets `NoTotal` has said it won't read
+  the total, and `-1` makes a read of it visible in a test on a small
+  fixture, where a short page would have hidden it. An error returns `0`, as
+  before.
+- `listing.Build` ignores `NoTotal` and still returns both statements: the
+  generated code decides not to run the count. So code generated before A6
+  keeps working with a newer `listing` package, running the count it always
+  ran, and a hand-written caller of `Build` is unaffected.
+- `NoTotal` is not an `ErrQuery`: it changes no check. A negative `Limit` or
+  `Offset`, an unknown column and the other refusals still return `ErrQuery`.
 - A table package passes it through its `ListingQuery()`. ui's `ui/remote`
   sets it (ui's own change, in its next amendment); a table that shows a
   count doesn't.

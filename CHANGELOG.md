@@ -6,9 +6,10 @@ Amendment A6, decided by epistemer on 2026-12-02 (neozp D13).
 
 - **`listing.Query.NoTotal`.** A query that doesn't read the total sets it:
   `List<Type>` then runs no `SELECT count(*)` and returns a total of `-1`.
-  The zero value keeps today's behaviour. `listing.Build` returns an empty
-  count statement for such a query. The generated views files change in
-  their doc comment and one early return; regenerate with `go tool genx`.
+  The zero value keeps today's behaviour. `listing.Build` ignores it and
+  still returns both statements, so code generated before this release works
+  with the new `listing` package. The generated views files change in their
+  doc comment and one early return; regenerate with `go tool genx`.
 
 ## v0.5.1 (2026-11-24)
 

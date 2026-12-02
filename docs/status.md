@@ -8,15 +8,24 @@ taken for you, what's next, and what's waiting on you.
 **Decided** by epistemer on 2026-12-02 (neozp D13), the default of the board's
 "models: a listing option to skip the total".
 
-**Landed:** `listing.Query.NoTotal`; `listing.Build` returns an empty count
-statement for it; the views template returns `-1` and runs no count; the
+**Landed:** `listing.Query.NoTotal`; `listing.Build` ignores it (the cross-model
+review showed that an empty count statement would break code generated
+before A6); the views template returns `-1` and runs no count; the
 generated files of `gentest` and the example regenerated; interface A6,
-CHANGELOG, roadmap M8 and the models skill. Tests: `Build`'s case, and two
-cases of the PostgreSQL listing table (a page that would count, and the
-whole listing) that count no query and give -1.
+CHANGELOG, roadmap M8 and the models skill. Tests: `Build`'s case, and six
+cases of the PostgreSQL listing table (a page that would count, the whole
+listing, a short last page, past the end, no match, a search and a filter)
+that count no query and give -1.
 
-**Decided for you:** the total is `-1` whenever `NoTotal` is set, even when
-the rows would have told it, so a caller has one rule to rely on.
+**Cross-model review** ([0016](reviews/0016-a6.md), Gemini 4 Carbon (High)):
+five findings. Taken: `Build` unchanged (an empty count statement would fail
+at run time for code generated before A6, once ui sets `NoTotal`), the docs
+say "on success" and what a field-by-field `Source` must copy, and the extra
+tests. Kept as decided: `-1` even when the rows tell the total.
+
+**Decided for you:** the total is `-1` on success whenever `NoTotal` is set,
+even when the rows would have told it: a read of it shows up in a test on a
+small fixture.
 
 **Next:** ui sets `NoTotal` in `ui/remote` (ui's own amendment).
 

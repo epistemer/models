@@ -69,8 +69,10 @@ func TestBuild(t *testing.T) {
 				Filters: []listing.Filter{{Column: "status", Op: listing.Eq, Value: "paid"}},
 				Limit:   10, NoTotal: true,
 			},
-			rows: `SELECT "id", "status", "order", "note" FROM "order_view" WHERE "status" = $1 LIMIT 10`,
-			args: []any{"paid"},
+			// Build ignores NoTotal: List<Type> just doesn't run the count.
+			rows:  `SELECT "id", "status", "order", "note" FROM "order_view" WHERE "status" = $1 LIMIT 10`,
+			count: `SELECT count(*) FROM "order_view" WHERE "status" = $1`,
+			args:  []any{"paid"},
 		},
 	}
 	for _, c := range cases {
