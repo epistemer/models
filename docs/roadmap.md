@@ -47,6 +47,7 @@ sqlc generate  →  models/codegen_request.json (sqlc.request/v1, foreign)
 | [M5](#m5--listings-of-views-v020) | Listings of views: a generator and a runtime package, `v0.2.0` | M4 |
 | [M6](#m6--interfaces-for-ui-packages-v030) | `option.SelectOption`, `listing.Source` and `listing.Labeler`, `v0.3.0` | M5 |
 | [M7](#m7--confab-iteration-1-v050) | Confab iteration 1's findings: amendment A5, `v0.5.0` | M6 |
+| [M8](#m8--a-listing-that-skips-its-total-v060) | Amendment A6: `listing.Query.NoTotal`, `v0.6.0` | M7 |
 
 ## Definition of done (every work item)
 
@@ -143,6 +144,16 @@ A5.1's design is [ADR 0008](adr/0008-column-sets-read-any-field.md).
 | ☑ | M7.3 | The enums file's text methods (A5.2), enum values' English text (A5.5), the `pgx` generator (A5.3) | M | Goldens rendered twice; the conformance check passes; each new refusal tested; `RegisterTypes` and the text methods tested against PostgreSQL |
 | ☑ | M7.4 | Column sets through `column.Field`; `gentest` runs the shop's listing and column sets with sqlc's defaults and with pointers plus overrides | M | The PostgreSQL test passes on both configurations |
 | ☑ | M7.5 | The example, docs, the skill, a cross-model review, CHANGELOG and tag `v0.5.0` | S | Tag pushed |
+
+## M8 — A listing that skips its total (v0.6.0)
+
+Amendment A6, decided by epistemer on 2026-12-02 (neozp D13): a query that
+doesn't read the total can say so, and `List<Type>` skips its `count(*)`.
+
+| ✓ | ID | Item | Size | Done when |
+|---|----|------|------|-----------|
+| ☑ | M8.1 | `listing.Query.NoTotal`; the views template returns `-1` and runs no count; the example and `gentest`'s generated files regenerated | S | Unit tests of `Build`; the PostgreSQL test shows no count and a total of -1 on a page that would count and on the whole listing; goldens and `genx check` current |
+| ☑ | M8.2 | Interface A6, CHANGELOG, the skill, a cross-model review and tag `v0.6.0` | S | Tag pushed |
 
 ## After v0.3.0 (backlog)
 

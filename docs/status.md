@@ -3,6 +3,25 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-02 — A6: a listing that skips its total (v0.6.0, M8)
+
+**Decided** by epistemer on 2026-12-02 (neozp D13), the default of the board's
+"models: a listing option to skip the total".
+
+**Landed:** `listing.Query.NoTotal`; `listing.Build` returns an empty count
+statement for it; the views template returns `-1` and runs no count; the
+generated files of `gentest` and the example regenerated; interface A6,
+CHANGELOG, roadmap M8 and the models skill. Tests: `Build`'s case, and two
+cases of the PostgreSQL listing table (a page that would count, and the
+whole listing) that count no query and give -1.
+
+**Decided for you:** the total is `-1` whenever `NoTotal` is set, even when
+the rows would have told it, so a caller has one rule to rely on.
+
+**Next:** ui sets `NoTotal` in `ui/remote` (ui's own amendment).
+
+**Waiting on you:** nothing.
+
 ## 2026-11-24 — A5: Confab iteration 1 (v0.5.0, M7)
 
 **Locked** by epistemer on 2026-11-24 with every default (A5.1a–c,

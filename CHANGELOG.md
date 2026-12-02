@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.6.0 (2026-12-02)
+
+Amendment A6, decided by epistemer on 2026-12-02 (neozp D13).
+
+- **`listing.Query.NoTotal`.** A query that doesn't read the total sets it:
+  `List<Type>` then runs no `SELECT count(*)` and returns a total of `-1`.
+  The zero value keeps today's behaviour. `listing.Build` returns an empty
+  count statement for such a query. The generated views files change in
+  their doc comment and one early return; regenerate with `go tool genx`.
+
 ## v0.5.1 (2026-11-24)
 
 Fixes from review 0015 of A5.

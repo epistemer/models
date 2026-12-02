@@ -21,7 +21,8 @@ type Listings interface {
 var _ Listings = (*Queries)(nil)
 
 // ListShopOrderListView returns the rows of shop_order_list_view
-// that src selects, and how many rows its search and filters match.
+// that src selects, and how many rows its search and filters match (-1 when
+// the query sets NoTotal).
 func (q *Queries) ListShopOrderListView(ctx context.Context, src listing.Source) ([]ShopOrderListView, int64, error) {
 	lq := src.ListingQuery()
 	rowsSQL, countSQL, args, err := listing.Build(lq, "shop_order_list_view", []string{
@@ -57,6 +58,10 @@ func (q *Queries) ListShopOrderListView(ctx context.Context, src listing.Source)
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
 	}
+	// A query that doesn't want the total gets -1 (A6).
+	if lq.NoTotal {
+		return items, -1, nil
+	}
 	// The rows tell the total when they end the listing.
 	n := len(items)
 	if (lq.Limit == 0 || n < lq.Limit) && (lq.Offset == 0 || n > 0) {
@@ -73,7 +78,8 @@ func (q *Queries) ListShopOrderListView(ctx context.Context, src listing.Source)
 }
 
 // ListShopPageView returns the rows of shop_page_view
-// that src selects, and how many rows its search and filters match.
+// that src selects, and how many rows its search and filters match (-1 when
+// the query sets NoTotal).
 func (q *Queries) ListShopPageView(ctx context.Context, src listing.Source) ([]ShopPageView, int64, error) {
 	lq := src.ListingQuery()
 	rowsSQL, countSQL, args, err := listing.Build(lq, "shop_page_view", []string{
@@ -105,6 +111,10 @@ func (q *Queries) ListShopPageView(ctx context.Context, src listing.Source) ([]S
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
 	}
+	// A query that doesn't want the total gets -1 (A6).
+	if lq.NoTotal {
+		return items, -1, nil
+	}
 	// The rows tell the total when they end the listing.
 	n := len(items)
 	if (lq.Limit == 0 || n < lq.Limit) && (lq.Offset == 0 || n > 0) {
@@ -121,7 +131,8 @@ func (q *Queries) ListShopPageView(ctx context.Context, src listing.Source) ([]S
 }
 
 // ListShopKindsView returns the rows of shop_kinds_view
-// that src selects, and how many rows its search and filters match.
+// that src selects, and how many rows its search and filters match (-1 when
+// the query sets NoTotal).
 func (q *Queries) ListShopKindsView(ctx context.Context, src listing.Source) ([]ShopKindsView, int64, error) {
 	lq := src.ListingQuery()
 	rowsSQL, countSQL, args, err := listing.Build(lq, "shop_kinds_view", []string{
@@ -180,6 +191,10 @@ func (q *Queries) ListShopKindsView(ctx context.Context, src listing.Source) ([]
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
+	}
+	// A query that doesn't want the total gets -1 (A6).
+	if lq.NoTotal {
+		return items, -1, nil
 	}
 	// The rows tell the total when they end the listing.
 	n := len(items)

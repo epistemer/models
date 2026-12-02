@@ -1,7 +1,7 @@
 # models — Developer Interface (v1, locked)
 
 > Status: **locked by epistemer on 2026-11-14** (roadmap M1.5). Any change
-> needs an amendment, recorded in §11 (A1–A5). This document covers what
+> needs an amendment, recorded in §11 (A1–A6). This document covers what
 > an app writes and what it gets back; why it is so is in
 > [ADR 0001](adr/0001-models-on-sqlc.md), [ADR 0002](adr/0002-spike-s1-zp-labels.md)
 > and, for `views`, [ADR 0005](adr/0005-view-listings.md),
@@ -318,6 +318,8 @@ func (q *Queries) ListOrderSummaryView(ctx context.Context, src listing.Source) 
   `Offset` plus the number of rows. Otherwise the count runs; when rows
   came back, the total is never less than `Offset` plus their number. The
   two statements share no transaction.
+- A query with `NoTotal` set (A6) never runs the count, and the total is
+  `-1`, whatever the rows say. A caller that sets it doesn't read the total.
 - An app embeds `Listings` in its own interface:
   `type Q interface { Querier; Listings }`.
 
@@ -400,6 +402,7 @@ type Query struct {
 	Sort     []Sort   // in order
 	Limit    int      // 0: no limit
 	Offset   int
+	NoTotal  bool // don't count the rows that match; List<Type> returns a total of -1 (A6)
 }
 
 type Filter struct {
@@ -1066,3 +1069,30 @@ set is declared. `pgx` needs pgx v5.7.0 or later, which added `LoadTypes`
 and `Map.RegisterTypes`: v0.5.0's docs said v5.6.0, which has neither
 (corrected after the tag, from pgx's changelog). Each refuses only apps whose generated code couldn't
 compile or would panic later.
+
+### A6. A listing that skips its total (2026-12-02, for v0.6.0)
+
+> **Decided by epistemer on 2026-12-02** (neozp
+> [D13](https://github.com/epistemer/neozp/blob/main/docs/decisions.md), the
+> default of the board's "models: a listing option to skip the total"). From
+> review 0031 of ui/remote (ui v0.7.0): a remote select lists
+> `SuggestionLimit+1` rows and never reads the total, but a full page makes
+> `List<Type>` run `SELECT count(*)` on every search keystroke.
+
+`listing.Query` gains one field:
+
+```go
+NoTotal bool // don't count the rows that match; List<Type> returns a total of -1
+```
+
+- The zero value keeps today's behaviour, so nothing existing changes.
+- With `NoTotal`, `List<Type>` runs the rows statement only and returns `-1`
+  as the total, even when the rows would have told it (a short last page).
+  One rule is easier to rely on than a total that is sometimes there.
+- `listing.Build` returns an empty count statement when `q.NoTotal` is set;
+  nothing will run it. Its arguments and the rows statement are unchanged.
+- `NoTotal` is not an `ErrQuery`: it holds with any `Limit` and `Offset`.
+- A table package passes it through its `ListingQuery()`. ui's `ui/remote`
+  sets it (ui's own change, in its next amendment); a table that shows a
+  count doesn't.
+- The generated code's doc comment says the total is `-1` for such a query.
