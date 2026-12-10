@@ -3,6 +3,36 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-11 — migrations and seeds, the design (M9.1)
+
+**Decided** by epistemer on 2026-12-11: models owns the migration runner and
+a test kit (superseding neozp D12 R3, now neozp D17), runs seeds too, and
+keeps golang-migrate as the engine.
+
+**Landed (docs):** [ADR 0009](adr/0009-migrations-and-seeds.md), roadmap M9
+and the [draft of amendment A7](drafts/a7-migrate.md): the nested module
+`migrate` (`Migrator`: `Up`, `To`, `Force`, `Status`, `Seed`) and
+`migratetest` (a database per test, a round trip, fixtures), with eight
+choices, each with a default.
+
+**Spike S3** (golang-migrate v4.20.1, PostgreSQL 16) corrected the first
+draft:
+- a file is atomic;
+- `To(0)` must be `Down`;
+- an enum value can't be used in the file that adds it;
+- a throwaway schema can't isolate an extension (zp's `pg_trgm`), so tests
+  get a database each (about 0.14 s apiece);
+- `New` creates `schema_migrations` and holds one connection.
+
+**Review** [0017](reviews/0017-migrate-design.md): not cross-family. Every
+Gemini model, and Claude through agy, was cooling down for about 70 hours,
+so the session's advisor reviewed it. Seven findings, all taken. Four were
+checked and confirmed in S3. The others: seeds survive a down, seeds race
+between replicas, and a database newer than its files. M9's release review
+goes to Gemini.
+
+**Waiting on you:** A7's lock (M1–M8, each with a default).
+
 ## 2026-12-02 — A6: a listing that skips its total (v0.6.0, M8)
 
 **Decided** by epistemer on 2026-12-02 (neozp D13), the default of the board's
