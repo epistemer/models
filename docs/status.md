@@ -10,7 +10,7 @@ a test kit (superseding neozp D12 R3, now neozp D17), runs seeds too, and
 keeps golang-migrate as the engine.
 
 **Landed (docs):** [ADR 0009](adr/0009-migrations-and-seeds.md), roadmap M9
-and the [draft of amendment A7](drafts/a7-migrate.md): the nested module
+and the [draft of amendment A7 (now [interface §11](interface.md#a7-migrations-and-seeds-2026-12-11-for-v070)): the nested module
 `migrate` (`Migrator`: `Up`, `To`, `Force`, `Status`, `Seed`) and
 `migratetest` (a database per test, a round trip, fixtures), with eight
 choices, each with a default.
@@ -31,7 +31,7 @@ checked and confirmed in S3. The others: seeds survive a down, seeds race
 between replicas, and a database newer than its files. M9's release review
 goes to Gemini.
 
-**Waiting on you:** A7's lock (M1–M8, each with a default).
+**Locked:** A7, by you the same day, with the defaults of M1–M8.
 
 ## 2026-12-02 — A6: a listing that skips its total (v0.6.0, M8)
 

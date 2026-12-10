@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed: the scope decided by epistemer on 2026-12-11; amendment A7's text waits for epistemer's lock |
+| Status | Accepted: the scope decided by epistemer on 2026-12-11, and amendment A7 locked by epistemer the same day with the defaults of M1–M8 |
 | Date | 2026-12-11 |
 | Roadmap item | M9.1 |
 | Deciders | epistemer decided the scope on 2026-12-11: models owns the migration runner and a test kit, superseding neozp D12 R3; models also runs seeds; golang-migrate is the engine. Claude proposes the rest; A7 records the API for epistemer's lock |
