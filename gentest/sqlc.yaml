@@ -3,7 +3,7 @@
 version: "2"
 sql:
   - engine: "postgresql"
-    schema: "../testdata/shop/schema.sql"
+    schema: "../testdata/shop/migrations"
     queries: "../testdata/shop/query.sql"
     gen:
       go:
@@ -19,7 +19,7 @@ sql:
   # request: models' files for shopptr are shop's, with the package renamed
   # (TestPointerPackage), since sqlc's request carries no Go options.
   - engine: "postgresql"
-    schema: "../testdata/shop/schema.sql"
+    schema: "../testdata/shop/migrations"
     queries: "../testdata/shop/query.sql"
     gen:
       go:

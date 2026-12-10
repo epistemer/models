@@ -3,7 +3,7 @@
 version: "2"
 sql:
   - engine: "postgresql"
-    schema: "schema.sql"
+    schema: "migrations"
     queries: "query.sql"
     gen:
       json:

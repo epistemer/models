@@ -3,69 +3,28 @@ package shop_test
 import (
 	"context"
 	"errors"
-	"fmt"
-	"math/rand/v2"
 	"os"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/epistemer/models/gentest/shop"
 	"github.com/epistemer/models/listing"
+	"github.com/epistemer/models/migrate/migratetest"
 )
 
-// queries connects to MODELS_TEST_DATABASE_URL, creates the shop fixture's
-// schema in a schema of its own, fills it, and drops it at the end. The
-// test is skipped without the variable; CI sets it on Linux.
-func queries(t *testing.T) *pgx.Conn {
+// queries returns a pool on a database of the test's own, with the shop
+// fixture's migrations applied and its listing rows loaded, dropped at the
+// end (migratetest). The test is skipped without MODELS_TEST_DATABASE_URL;
+// CI sets it on Linux.
+func queries(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	url := os.Getenv("MODELS_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("MODELS_TEST_DATABASE_URL isn't set")
-	}
-	ctx := t.Context()
-	schema := fmt.Sprintf("models_test_%d", rand.Uint64())
-	cfg, err := pgx.ParseConfig(url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.RuntimeParams["search_path"] = schema
-	conn, err := pgx.ConnectConfig(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		ctx := context.Background()
-		if _, err := conn.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE"); err != nil {
-			t.Errorf("dropping %s: %v", schema, err)
-		}
-		conn.Close(ctx)
-	})
-	ddl, err := os.ReadFile("../../testdata/shop/schema.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, sql := range []string{
-		"CREATE SCHEMA " + schema,
-		string(ddl),
-		`INSERT INTO shop_customer (id, email, id_kind) VALUES
-		   (1, 'ann@example.com', 'id'), (2, 'bob_50%@example.com', 'uuid')`,
-		`INSERT INTO shop_order (id, customer_id, status, payment, shop_ref) VALUES
-		   (10, 1, 'paid', 'pay-pal', 'r-10'),
-		   (11, 1, 'pending', NULL, 'r-11'),
-		   (12, 2, 'paid', 'cash:on:delivery', 'r-12'),
-		   (13, 2, 'shipped', 'pay_pal', 'r-13'),
-		   (14, 2, 'paid', '', 'r-14')`,
-		`INSERT INTO shop_page_view (id, path, seen_at) VALUES
-		   (1, '/', '2026-11-01T10:00:00Z'), (2, '/orders', '2026-11-02T10:00:00Z')`,
-	} {
-		if _, err := conn.Exec(ctx, sql); err != nil {
-			t.Fatalf("%.60s: %v", sql, err)
-		}
-	}
-	return conn
+	pool := migratetest.Pool(t, os.Getenv("MODELS_TEST_DATABASE_URL"), os.DirFS("../../testdata/shop/migrations"))
+	migratetest.Fixtures(t, pool, os.DirFS("../../testdata/shop/fixtures"), "listing.sql")
+	return pool
 }
 
 // counting is sqlc's DBTX, counting the count statements (the only
