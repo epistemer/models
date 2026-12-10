@@ -48,6 +48,7 @@ sqlc generate  →  models/codegen_request.json (sqlc.request/v1, foreign)
 | [M6](#m6--interfaces-for-ui-packages-v030) | `option.SelectOption`, `listing.Source` and `listing.Labeler`, `v0.3.0` | M5 |
 | [M7](#m7--confab-iteration-1-v050) | Confab iteration 1's findings: amendment A5, `v0.5.0` | M6 |
 | [M8](#m8--a-listing-that-skips-its-total-v060) | Amendment A6: `listing.Query.NoTotal`, `v0.6.0` | M7 |
+| [M9](#m9--migrations-and-seeds-v070) | Amendment A7: the nested module `migrate`, its seeds and `migratetest`, `v0.7.0` | M8 |
 
 ## Definition of done (every work item)
 
@@ -154,6 +155,19 @@ doesn't read the total can say so, and `List<Type>` skips its `count(*)`.
 |---|----|------|------|-----------|
 | ☑ | M8.1 | `listing.Query.NoTotal`; the views template returns `-1` and runs no count; the example and `gentest`'s generated files regenerated | S | Unit tests of `Build`; the PostgreSQL test shows no count and a total of -1 on a page that would count and on the whole listing; goldens and `genx check` current |
 | ☑ | M8.2 | Interface A6, CHANGELOG, the skill, a cross-model review and tag `v0.6.0` | S | Tag pushed |
+
+## M9 — Migrations and seeds (v0.7.0)
+
+epistemer decided on 2026-12-11 that models owns the migration runner, a
+test kit and a seed runner, on golang-migrate (superseding neozp D12 R3).
+The design is [ADR 0009](adr/0009-migrations-and-seeds.md).
+
+| ✓ | ID | Item | Size | Done when |
+|---|----|------|------|-----------|
+| ☐ | M9.1 | ADR 0009 and the [draft of amendment A7](drafts/a7-migrate.md), reviewed | S | Locked by epistemer |
+| ☐ | M9.2 | The nested module `migrate`: `Migrator` (`Up`, `To`, `Force`, `Status`, `Seed`) and `migratetest` | M | Tests against PostgreSQL: up, to, a dirty database and `Force`, a cancelled context, seeds applied once, a failing seed rolled back and unrecorded, refusals; the round trip catches a down migration that leaves a table |
+| ☐ | M9.3 | gentest's shop schema and the example become migrations directories; the example gets a seed and a `migrate` command | S | `sqlc diff` shows the requests unchanged; the PostgreSQL tests use `migratetest.Pool` |
+| ☐ | M9.4 | Interface A7, README, CHANGELOG, the skill, a cross-model review, tags `v0.7.0` and `migrate/v0.7.0` | S | Tags pushed |
 
 ## After v0.3.0 (backlog)
 
