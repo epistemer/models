@@ -1,0 +1,2 @@
+DROP TABLE note;
+DROP EXTENSION pg_trgm;

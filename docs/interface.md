@@ -715,14 +715,19 @@ var (
   greater than `Latest`.
 - **Waiting and stopping.** A call waits for the lock until the context's
   deadline, or 15 s without one (golang-migrate's default). A cancelled
-  context stops the run after the migration in progress (`GracefulStop`),
-  and the call returns the context's error, never nil.
+  context stops the run after the migration in progress (the runner moves
+  one migration at a time and checks the context before each), and the
+  call returns the context's error, never nil.
+- `To` takes a version that is in the files, or 0; any other is refused
+  before anything runs.
 
 **Seeds:**
 
 - The record is `schema_seeds(name text PRIMARY KEY, applied_at timestamptz NOT NULL)`
   in the pool's current schema. It is created by the first `Seed` call
   (M2).
+- `Seed` takes a second connection from the pool, besides the one `New`
+  holds, so the pool needs at least two.
 - `Seed` holds a PostgreSQL advisory lock for the whole call. A second
   runner, such as a second replica starting, waits for it, then skips what
   the first one recorded.

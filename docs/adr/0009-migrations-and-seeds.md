@@ -91,10 +91,13 @@ on a database whose migrations are current and clean.
   leaves nothing behind;
 - loading SQL fixture files into that schema.
 
-**D7. Contexts** (Claude). The runner's methods take a context. When it is
-cancelled, the runner asks golang-migrate to stop after the migration in
-progress (`GracefulStop`) and returns the context's error, because
-golang-migrate returns nil.
+**D7. Contexts** (Claude). The runner's methods take a context. The runner
+moves one migration at a time (golang-migrate's `Steps(±1)`) and checks
+the context before each, so a cancelled context stops it after the
+migration in progress, and the call returns the context's error.
+golang-migrate's own `GracefulStop` was the first plan; the race detector
+found it racing with itself (its stop flag is read and written by two of
+its goroutines) while M9.2 was being built, so the runner doesn't use it.
 
 **D8. What S3 changed** (Claude). The first draft said a file isn't
 wrapped in a transaction (wrong: it's atomic), that `To(0)` reaches
