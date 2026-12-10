@@ -3,6 +3,40 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-11 — A7: migrations and seeds (v0.7.0, M9.2–M9.4)
+
+**Locked** by you on 2026-12-11, with the defaults of M1–M8.
+
+**Landed:**
+- The nested module `migrate`: `Migrator` (`Up`, `To`, `Force`, `Status`,
+  `Seed`) on golang-migrate v4.20.1 and pgx v5.9.2, and `migratetest`
+  (`Pool`, `RoundTrip`, `Fixtures`). The root module's go.mod is unchanged.
+- The shop fixture's `schema.sql` is now two migrations, and the requests
+  change only in `settings.schema`. gentest's PostgreSQL tests use
+  `migratetest`, and round-trip the shop's migrations.
+- The example migrates, seeds a demo shop once and lists it.
+- CI runs the module's tests and every database test of gentest and the
+  example in the PostgreSQL job.
+
+**Found while building:**
+- golang-migrate's `GracefulStop` races with itself under `-race`. The
+  runner now steps one migration at a time and checks the context before
+  each, which keeps A7's contract.
+- `Seed` takes a second connection from the pool, now written in §4.8.
+- The PostgreSQL job used to run only gentest's listing tests; it now runs
+  all of them.
+
+**Review:** no cross-family model was free; every Gemini model was cooling
+down for about 70 hours. The release was checked by the session's advisor
+(see the PR).
+
+**Tagged:** `v0.7.0` and `migrate/v0.7.0`.
+
+**Next:** Confab, in the example repo, can move `db/schema.sql` into
+migrations and use the runner (a follow-up on the board).
+
+**Waiting on you:** nothing.
+
 ## 2026-12-11 — migrations and seeds, the design (M9.1)
 
 **Decided** by epistemer on 2026-12-11: models owns the migration runner and

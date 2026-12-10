@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.7.0 and migrate/v0.7.0 (2026-12-11)
+
+Amendment A7, locked by epistemer on 2026-12-11 with the defaults of M1–M8
+(ADR 0009, neozp D17). Nothing changes for an app that doesn't import the
+new module.
+
+- **The nested module `github.com/epistemer/models/migrate`**, on
+  golang-migrate v4.20.1 and pgx v5.9.2:
+  - `migrate.New(ctx, pool, migrations)`, with `Up`, `To`, `Force` and
+    `Status`, runs the app's golang-migrate files. The same directory is
+    sqlc's schema.
+  - `Seed` runs each `migrate.Seed{Name, Run}` once per database, in its
+    own transaction, recorded in `schema_seeds` under an advisory lock.
+  - Errors: `ErrDirty`, `ErrAhead` and `ErrNotCurrent`.
+  - A cancelled context stops after the migration in progress.
+- **`migrate/migratetest`**:
+  - `Pool`, a database per test with every migration applied;
+  - `RoundTrip`: up, down and up again, failing on anything the downs
+    leave behind;
+  - `Fixtures`, which loads SQL rows.
+- **The root module is unchanged:** golang-migrate stays in the nested
+  module.
+- **The shop fixture and the example** keep their schemas as migrations.
+  The requests change only in `settings.schema`.
+
 ## v0.6.0 (2026-12-02)
 
 Amendment A6, decided by epistemer on 2026-12-02 (neozp D13).

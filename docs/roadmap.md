@@ -165,8 +165,8 @@ The design is [ADR 0009](adr/0009-migrations-and-seeds.md).
 | ✓ | ID | Item | Size | Done when |
 |---|----|------|------|-----------|
 | ☑ | M9.1 | ADR 0009 and amendment A7 ([§11](interface.md#a7-migrations-and-seeds-2026-12-11-for-v070)), reviewed | S | Locked by epistemer |
-| ☐ | M9.2 | The nested module `migrate`: `Migrator` (`Up`, `To`, `Force`, `Status`, `Seed`) and `migratetest` | M | Tests against PostgreSQL: up, to, a dirty database and `Force`, a cancelled context, seeds applied once, a failing seed rolled back and unrecorded, refusals; the round trip catches a down migration that leaves a table |
-| ☐ | M9.3 | gentest's shop schema and the example become migrations directories; the example gets a seed and a `migrate` command | S | `sqlc diff` shows the requests unchanged; the PostgreSQL tests use `migratetest.Pool` |
+| ☑ | M9.2 | The nested module `migrate`: `Migrator` (`Up`, `To`, `Force`, `Status`, `Seed`) and `migratetest` | M | Tests against PostgreSQL: up, to, a dirty database and `Force`, a cancelled context, seeds applied once, a failing seed rolled back and unrecorded, refusals; the round trip catches a down migration that leaves a table |
+| ☑ | M9.3 | gentest's shop schema and the example become migrations directories; the example gets a seed and a `migrate` command | S | `sqlc diff` shows the requests unchanged; the PostgreSQL tests use `migratetest.Pool` |
 | ☐ | M9.4 | Interface A7, README, CHANGELOG, the skill, a cross-model review, tags `v0.7.0` and `migrate/v0.7.0` | S | Tags pushed |
 
 ## After v0.3.0 (backlog)
