@@ -139,7 +139,7 @@ func (m *Migrator) Status(ctx context.Context) (Status, error) {
 
 // Up applies every migration not yet applied. Nothing to apply is no error.
 func (m *Migrator) Up(ctx context.Context) error {
-	return m.walk(ctx, m.latest)
+	return m.locked(ctx, func(*pgxpool.Conn) error { return m.walk(ctx, m.latest) })
 }
 
 // To migrates up or down to version; 0 undoes every migration and empties
@@ -148,13 +148,39 @@ func (m *Migrator) To(ctx context.Context, version uint) error {
 	if version != 0 && !m.versions[version] {
 		return fmt.Errorf("migrate: no migration %d in the files", version)
 	}
-	if err := m.walk(ctx, version); err != nil {
+	return m.locked(ctx, func(*pgxpool.Conn) error {
+		if err := m.walk(ctx, version); err != nil {
+			return err
+		}
+		if version == 0 {
+			return m.forgetSeeds(ctx)
+		}
+		return nil
+	})
+}
+
+// runnerLock is the advisory lock a Migrator holds for a whole Up, To or
+// Seed, so a second runner (another replica starting) waits for the first
+// and then finds its work done, instead of seeing a migration in progress
+// as a dirty database. Its key is unique to the database and schema.
+const runnerLock = `hashtextextended(current_database() || '.' || current_schema() || '.models.migrate', 0)`
+
+// locked runs f while holding runnerLock on a connection from the pool,
+// waiting for it as long as the context allows.
+func (m *Migrator) locked(ctx context.Context, f func(conn *pgxpool.Conn) error) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if version == 0 {
-		return m.forgetSeeds(ctx)
+	conn, err := m.pool.Acquire(ctx)
+	if err != nil {
+		return err
 	}
-	return nil
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock("+runnerLock+")"); err != nil {
+		return err
+	}
+	defer conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock("+runnerLock+")")
+	return f(conn)
 }
 
 // Force records version as applied and clean without running anything:
@@ -180,8 +206,8 @@ func (m *Migrator) Close() error {
 // walk moves one migration at a time towards target, checking the
 // database's state and the context before each, so a cancelled context
 // stops it after the migration in progress. (golang-migrate's own
-// GracefulStop races with itself under the race detector.) Each step
-// waits for golang-migrate's lock until the context's deadline.
+// GracefulStop races with itself under the race detector.) It runs under
+// runnerLock, so golang-migrate's own lock is free when it asks.
 func (m *Migrator) walk(ctx context.Context, target uint) error {
 	for {
 		if err := ctx.Err(); err != nil {

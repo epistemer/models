@@ -98,6 +98,10 @@ migration in progress, and the call returns the context's error.
 golang-migrate's own `GracefulStop` was the first plan; the race detector
 found it racing with itself (its stop flag is read and written by two of
 its goroutines) while M9.2 was being built, so the runner doesn't use it.
+The release review then found that a second replica started during a
+migration read the database as dirty, so `Up`, `To` and `Seed` hold one
+advisory lock of the runner's own for the whole call, with the state
+checks under it.
 
 **D8. What S3 changed** (Claude). The first draft said a file isn't
 wrapped in a transaction (wrong: it's atomic), that `To(0)` reaches

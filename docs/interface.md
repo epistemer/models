@@ -713,11 +713,17 @@ var (
   binary against a newer database, `Up` and `To` return an error wrapping
   `ErrAhead` that names both versions. `Status` reports it, with `Version`
   greater than `Latest`.
-- **Waiting and stopping.** A call waits for the lock until the context's
-  deadline, or 15 s without one (golang-migrate's default). A cancelled
-  context stops the run after the migration in progress (the runner moves
-  one migration at a time and checks the context before each), and the
-  call returns the context's error, never nil.
+- **Runners.** `Up`, `To` and `Seed` each hold one PostgreSQL advisory
+  lock, the Migrator's, for the whole call, and check the database's state
+  under it. A second runner, such as another replica starting, waits for
+  the first as long as its context allows, then finds the work done. Each
+  call takes a second connection from the pool for the lock, besides the
+  one `New` holds, so the pool needs at least two. `Status` takes no lock:
+  while another runner is inside a migration, it reports that version as
+  `Dirty`.
+- **Stopping.** A cancelled context stops the run after the migration in
+  progress (the runner moves one migration at a time and checks the context
+  before each), and the call returns the context's error, never nil.
 - `To` takes a version that is in the files, or 0; any other is refused
   before anything runs.
 
@@ -726,11 +732,8 @@ var (
 - The record is `schema_seeds(name text PRIMARY KEY, applied_at timestamptz NOT NULL)`
   in the pool's current schema. It is created by the first `Seed` call
   (M2).
-- `Seed` takes a second connection from the pool, besides the one `New`
-  holds, so the pool needs at least two.
-- `Seed` holds a PostgreSQL advisory lock for the whole call. A second
-  runner, such as a second replica starting, waits for it, then skips what
-  the first one recorded.
+- A second runner's `Seed` waits for the first (the Migrator's lock), then
+  skips what the first one recorded.
 - A name already recorded is skipped. An empty name, or one name given
   twice in a call, is refused before anything runs.
 - Each seed's name is inserted and its `Run` called in one transaction. A
@@ -1276,6 +1279,22 @@ supersedes D12 R3's line on migrations). A nested module,
 layout of an app's migrations (§2) and five limits (§7). It changes
 nothing for an app that doesn't import it: a minor version, `v0.7.0`, and
 the module's first tag, `migrate/v0.7.0`.
+
+Changed after the lock, while building M9.2, by Claude as owner. Each
+changes no call's signature, and each can be overturned:
+
+- **The runner steps** one migration at a time and checks the context
+  before each, instead of golang-migrate's `GracefulStop`, which races with
+  itself under the race detector. The contract for a cancelled context is
+  unchanged.
+- **The runner's own lock** covers a whole `Up`, `To` or `Seed`, with the
+  state checks under it. Without it, a second replica that started during
+  a migration read the database as dirty and failed (a test of two
+  replicas showed it). So waiting for another runner follows the context,
+  not golang-migrate's 15 s.
+- **The pool needs two connections**: `Up`, `To` and `Seed` each take one
+  for the lock, besides the one `New` holds.
+- **`To` refuses a version that isn't in the files**, before anything runs.
 
 The choices as locked:
 

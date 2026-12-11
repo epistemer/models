@@ -385,3 +385,49 @@ func TestSeedsRace(t *testing.T) {
 		t.Errorf("four runners ran the seed %d times, want once", runs)
 	}
 }
+
+// Two replicas start together: both migrate, seed and undo without an error.
+func TestReplicas(t *testing.T) {
+	pool := empty(t)
+	own := func() *migrate.Migrator {
+		p, err := pgxpool.NewWithConfig(t.Context(), pool.Config())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(p.Close)
+		return migrator(t, p, "slow")
+	}
+	a, b := own(), own()
+	together := func(name string, call func(m *migrate.Migrator) error) {
+		t.Helper()
+		var wg sync.WaitGroup
+		errs := make([]error, 2)
+		for i, m := range []*migrate.Migrator{a, b} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				time.Sleep(time.Duration(i) * 200 * time.Millisecond)
+				errs[i] = call(m)
+			}()
+		}
+		wg.Wait()
+		for i, err := range errs {
+			if err != nil {
+				t.Errorf("%s, replica %d: %v", name, i, err)
+			}
+		}
+	}
+	noop := migrate.Seed{Name: "noop", Run: func(context.Context, pgx.Tx) error { return nil }}
+	together("Up", func(m *migrate.Migrator) error { return m.Up(t.Context()) })
+	together("Up and Seed", func(m *migrate.Migrator) error {
+		if err := m.Up(t.Context()); err != nil {
+			return err
+		}
+		return m.Seed(t.Context(), noop)
+	})
+	together("To(0)", func(m *migrate.Migrator) error { return m.To(t.Context(), 0) })
+	together("Up again", func(m *migrate.Migrator) error { return m.Up(t.Context()) })
+	if s := status(t, a); !s.Current() {
+		t.Errorf("after both: %+v", s)
+	}
+}
