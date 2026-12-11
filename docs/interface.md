@@ -1395,7 +1395,7 @@ for an app that doesn't import it, and models' root module is unchanged.
 
 | | Choice | Taken | Alternative |
 |---|---|---|---|
-| C1 | Where it lives | A nested module of models | A repository of its own, `epistemer/counters` (put to epistemer) |
+| C1 | Where it lives | A nested module of models (epistemer's pick, 2026-12-11) | A repository of its own, `epistemer/counters` |
 | C2 | The amount | `shopspring/decimal`, stored as `numeric` | `pgtype.Numeric`; int64 minor units |
 | C3 | Ids | Text | bigint |
 | C4 | Shape | Package functions over a `pgx.Tx` | A `New` with options |

@@ -26,9 +26,9 @@ is a nested module, `github.com/epistemer/models/counter`
 **Review:** not cross-family. Gemini (agy) can't be reached from this
 cloud session. A Gemini review is owed before `counter/v0.1.0` (M11.3).
 
-**Waiting on you:** where it lives (ADR 0010 C1). Taken: a nested module of
-models. The other choice is a repository of its own, `epistemer/counters`.
-And the merge: this repository doesn't auto-merge.
+**Decided by you** the same day: it lives in models (ADR 0010 C1).
+
+**Waiting on you:** the merge, since this repository doesn't auto-merge.
 
 ## 2026-12-11 — A7: migrations and seeds (v0.7.0, M9.2–M9.4)
 

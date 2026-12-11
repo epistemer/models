@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted by Claude as owner on 2026-12-11, under neozp D19 (an additive change is the package's call); epistemer can overturn it. Where it lives (C1) is put to epistemer |
+| Status | Accepted by Claude as owner on 2026-12-11, under neozp D19 (an additive change is the package's call); epistemer can overturn it. Where it lives (C1) decided by epistemer on 2026-12-11: in models |
 | Date | 2026-12-11 |
 | Roadmap item | M11.1 |
 | Deciders | Claude proposes and builds, as models' owner; epistemer can overturn any choice |
@@ -36,7 +36,7 @@ models runs (neozp D17).
 
 ## Options
 
-**C1. Where it lives.**
+**C1. Where it lives** (decided by epistemer on 2026-12-11: in models).
 - *A nested module of models, `github.com/epistemer/models/counter`*
   (taken). models already owns the app's PostgreSQL schema through
   `migrate` (D17). A nested module keeps pgx and the decimal library out of
