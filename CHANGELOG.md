@@ -14,6 +14,17 @@ import the new module.
   - `Span` (`Day`, `Month`), `Period`, `ParsePeriod` and `Calendar`.
   - Errors: `ErrKey`, `ErrSpan` and `ErrPeriod`.
 
+## migrate/v0.8.0 (2026-12-11)
+
+Amendment A8 (neozp D18 and D19). The root module is unchanged.
+
+- **`migrate.Seed.Ended`**, optional: called once a seed's transaction has
+  committed (`true`) or rolled back (`false`), before the next seed, and
+  never for a seed already recorded. A seed can now call the app's own
+  functions over its `pgx.Tx`, and the app's after-commit hooks run in
+  `Ended`.
+- A failed commit's error now names the seed.
+
 ## v0.7.0 and migrate/v0.7.0 (2026-12-11)
 
 Amendment A7, locked by epistemer on 2026-12-11 with the defaults of M1–M8

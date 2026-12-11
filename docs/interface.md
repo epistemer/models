@@ -1,7 +1,7 @@
 # models — Developer Interface (v1, locked)
 
 > Status: **locked by epistemer on 2026-11-14** (roadmap M1.5). Any change
-> needs an amendment, recorded in §11 (A1–A7, A9). This document covers what
+> needs an amendment, recorded in §11 (A1–A9). This document covers what
 > an app writes and what it gets back; why it is so is in
 > [ADR 0001](adr/0001-models-on-sqlc.md), [ADR 0002](adr/0002-spike-s1-zp-labels.md)
 > and, for `views`, [ADR 0005](adr/0005-view-listings.md),
@@ -681,11 +681,18 @@ func (s Status) Current() bool
 // transaction, and records its name in that transaction. (M2–M4)
 func (m *Migrator) Seed(ctx context.Context, seeds ...Seed) error
 
-// Seed is SQL data an environment adds once: demo rows, a first
-// organiser. Run may use the app's sqlc queries: a pgx.Tx is their DBTX. (M3)
+// Seed is data an environment adds once: demo rows, a first organiser,
+// the accounts a ledger opens. Run may use the app's sqlc queries (a
+// pgx.Tx is their DBTX) or call the app's own functions over tx, so the
+// data passes the app's rules. (M3, A8)
 type Seed struct {
 	Name string // permanent: renaming a seed runs it again
 	Run  func(ctx context.Context, tx pgx.Tx) error
+	// Ended, when set, is called once the transaction that Run was given
+	// has ended: committed is true after its commit, and false after a
+	// rollback, when Run or the commit failed. It is called before the
+	// next seed begins, and not at all when Run wasn't called. (A8)
+	Ended func(ctx context.Context, committed bool)
 }
 
 // Close gives back the connection New held; the pool stays the app's.
@@ -742,6 +749,15 @@ var (
   stay applied and recorded.
 - `Seed` refuses (`ErrNotCurrent`) unless `Status().Current()`, so a seed
   never writes into an old schema (M4).
+- **A seed that calls the app's functions (A8).** `Run` may hand `tx` to
+  the app's own functions, wrapped in the app's transaction type, so the
+  seed's rows pass the same rules as any other write. When that type runs
+  hooks after a commit (queue a message, write to bbolt, clear a cache),
+  `Ended` runs them: it is called after the commit or the rollback, so a
+  hook sees what the database kept. `Ended` can't fail the seed, since its
+  record is already committed: a hook that fails isn't tried again by
+  `Seed`, and the app records its own retry. A panic in `Run` skips
+  `Ended` and rolls the seed back.
 - **Undoing:** `To(ctx, 0)` also empties `schema_seeds`, since every seeded
   row is gone with the tables. A partial `To` keeps the record, so a seed
   whose rows a down migration removed runs again only after `To(ctx, 0)`.
@@ -986,7 +1002,7 @@ a refusal, or a method nothing calls; never in a wrong key.
 | (A7) Migrations in another format (goose, Atlas, one `schema.sql`) | Not read; rename them to golang-migrate's names |
 | (A7) Another engine | `migrate` runs on PostgreSQL only, as `views` does |
 | (A7) An enum value added and used in one file | PostgreSQL refuses it (55P04); use it in a later file |
-| (A7) A seed that writes outside its transaction (bbolt, auth, a mail) | Not rolled back with it; keep seeds SQL only (ADR 0009, D5) |
+| (A7) A seed that writes outside its transaction (bbolt, auth, a mail) | Not rolled back with it. Make that write in `Ended` once the seed committed (A8); `Seed` doesn't retry it |
 | (A7) A test role without CREATEDB | `migratetest` fails the test and says so |
 | `out` or `package` in `gen: go:` that differ from `dir` and `package` | models' files land in another directory or package: `zz_<package>_enums.go` doesn't compile there, and labels sit apart from the models |
 | A second `sql:` block whose request is also declared in `genx.yaml` | Refused (§6). One whose request isn't declared is never seen |
@@ -1383,6 +1399,34 @@ The choices as locked:
 | M6 | `To(ctx, 0)` outside tests | Allowed, as golang-migrate allows it | Refused |
 | M7 | What undoing does to the seeds' record | `To(ctx, 0)` empties it; a partial `To` keeps it | Record each seed's version and forget those above the target, which risks duplicate rows when a seed's tables survived |
 | M8 | Test isolation | A database per test (needs CREATEDB) | A schema per test, with `public` on the `search_path` and extensions created `WITH SCHEMA public` |
+
+### A8. Seeds that call the app's functions (2026-12-11, for migrate/v0.8.0)
+
+Decided by epistemer on 2026-12-11 when locking A7 (neozp D18): a seed may
+be a Go step that calls the app's own functions, not only SQL, so seed data
+passes the app's rules. models still imports none of auth, access or
+messages. The shape is Claude's, as owner, under neozp D19 (an additive
+change is the package's call), and epistemer can overturn it:
+
+- **`Seed.Ended func(ctx, committed bool)`**, optional. `Seed` calls it
+  once the seed's transaction has ended, before the next seed begins, and
+  never for a seed it skipped. An app whose transaction type runs hooks
+  after a commit wraps the `pgx.Tx` in `Run` and runs the hooks in
+  `Ended` (§4.8).
+- **ADR 0009 D5 changes**: seeds are no longer "SQL only". Reference data
+  that must pass the app's rules, such as the system accounts a ledger
+  opens, may be a seed; plain reference data still belongs in an
+  up-migration.
+- A failed commit's error now names the seed, as a failing `Run`'s does.
+
+It adds a field and changes no call's meaning: a seed without `Ended` runs
+as before. A minor version of the nested module, `migrate/v0.8.0`; the root
+module is unchanged.
+
+The alternatives, open to epistemer: a `Run` that takes an interface with
+`OnCommit`, a second field beside `Run` with models keeping the hooks; or a
+generic `Step[T]` that wraps the `pgx.Tx` in the app's type, which is more
+API for the same result.
 
 ### A9. Counters per subject and period (2026-12-11, for counter/v0.1.0)
 

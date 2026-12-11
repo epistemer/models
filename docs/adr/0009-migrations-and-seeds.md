@@ -84,6 +84,13 @@ on a database whose migrations are current and clean.
   which versions it with the schema. Seeds are for what an environment
   adds: demo data, a first organiser's row.
 
+*Amended by A8 (2026-12-11):* epistemer decided, when locking A7, that a
+seed may call the app's own functions, not only SQL (neozp D18). `Run`
+hands the `pgx.Tx` to them, and the optional `Seed.Ended` runs the app's
+after-commit hooks. Reference data that must pass the app's rules, such as
+a ledger's system accounts, may be a seed. Seeding auth, access or
+messages through models stays out: models imports none of them.
+
 **D6. A test kit, `migrate/migratetest`** (proposed in A7):
 - a database per test with every migration applied, dropped at cleanup.
   A schema per test can't isolate an extension (S3);

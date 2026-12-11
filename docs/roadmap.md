@@ -49,6 +49,7 @@ sqlc generate  →  models/codegen_request.json (sqlc.request/v1, foreign)
 | [M7](#m7--confab-iteration-1-v050) | Confab iteration 1's findings: amendment A5, `v0.5.0` | M6 |
 | [M8](#m8--a-listing-that-skips-its-total-v060) | Amendment A6: `listing.Query.NoTotal`, `v0.6.0` | M7 |
 | [M9](#m9--migrations-and-seeds-v070) | Amendment A7: the nested module `migrate`, its seeds and `migratetest`, `v0.7.0` | M8 |
+| [M10](#m10--seeds-that-call-the-apps-functions-migratev080) | Amendment A8: `Seed.Ended`, `migrate/v0.8.0` | M9 |
 | [M11](#m11--counters-per-period-counterv010) | Amendment A9: the nested module `counter`, `counter/v0.1.0` | M9 |
 
 ## Definition of done (every work item)
@@ -169,6 +170,16 @@ The design is [ADR 0009](adr/0009-migrations-and-seeds.md).
 | ☑ | M9.2 | The nested module `migrate`: `Migrator` (`Up`, `To`, `Force`, `Status`, `Seed`) and `migratetest` | M | Tests against PostgreSQL: up, to, a dirty database and `Force`, a cancelled context, seeds applied once, a failing seed rolled back and unrecorded, refusals; the round trip catches a down migration that leaves a table |
 | ☑ | M9.3 | gentest's shop schema and the example become migrations directories; the example gets a seed and a `migrate` command | S | `sqlc diff` shows the requests unchanged; the PostgreSQL tests use `migratetest.Pool` |
 | ☑ | M9.4 | Interface A7, README, CHANGELOG, the skill, a cross-model review, tags `v0.7.0` and `migrate/v0.7.0` | S | Tags pushed |
+
+## M10 — Seeds that call the app's functions (migrate/v0.8.0)
+
+epistemer decided on 2026-12-11, locking A7, that a seed may call the app's
+own functions (neozp D18). ZaynPay is the first app that needs it.
+
+| ✓ | ID | Item | Size | Done when |
+|---|----|------|------|-----------|
+| ☑ | M10.1 | Amendment A8 ([§11](interface.md#a8-seeds-that-call-the-apps-functions-2026-12-11-for-migratev080)) and `Seed.Ended` | S | Tests against PostgreSQL: `Ended` after the commit and after a rollback, before the next seed, never for a skipped seed, and after a failed commit |
+| ☐ | M10.2 | Tag `migrate/v0.8.0` | S | The tag resolves through the module proxy |
 
 ## M11 — Counters per period (`counter/v0.1.0`)
 
