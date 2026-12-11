@@ -50,6 +50,7 @@ sqlc generate  →  models/codegen_request.json (sqlc.request/v1, foreign)
 | [M8](#m8--a-listing-that-skips-its-total-v060) | Amendment A6: `listing.Query.NoTotal`, `v0.6.0` | M7 |
 | [M9](#m9--migrations-and-seeds-v070) | Amendment A7: the nested module `migrate`, its seeds and `migratetest`, `v0.7.0` | M8 |
 | [M10](#m10--seeds-that-call-the-apps-functions-migratev080) | Amendment A8: `Seed.Ended`, `migrate/v0.8.0` | M9 |
+| [M11](#m11--counters-per-period-counterv010) | Amendment A9: the nested module `counter`, `counter/v0.1.0` | M9 |
 
 ## Definition of done (every work item)
 
@@ -179,6 +180,17 @@ own functions (neozp D18). ZaynPay is the first app that needs it.
 |---|----|------|------|-----------|
 | ☑ | M10.1 | Amendment A8 ([§11](interface.md#a8-seeds-that-call-the-apps-functions-2026-12-11-for-migratev080)) and `Seed.Ended` | S | Tests against PostgreSQL: `Ended` after the commit and after a rollback, before the next seed, never for a skipped seed, and after a failed commit |
 | ☑ | M10.2 | Tag `migrate/v0.8.0` | S | The tag resolves through the module proxy |
+
+## M11 — Counters per period (`counter/v0.1.0`)
+
+neozp#26, decided under neozp D19 ([ADR 0010](adr/0010-counters-per-period.md),
+amendment A9).
+
+| ✓ | ID | Item | Size | Done when |
+|---|----|------|------|-----------|
+| ☑ | M11.1 | ADR 0010 and amendment A9 ([§4.10](interface.md#410-package-counter-a9)) | S | Merged |
+| ☑ | M11.2 | The nested module `counter`: `Schema`, `Get`, `Add`, `Lock`, `Span`, `Period`, `Calendar` | S | Tests against PostgreSQL: a rolled-back event counts nothing, exact decimal sums, a limit held under twelve events at once with no row yet, opposite lock orders without deadlock, refusals |
+| ☐ | M11.3 | A cross-model review, and the tag `counter/v0.1.0` | S | Tag pushed |
 
 ## After v0.3.0 (backlog)
 
