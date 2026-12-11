@@ -1,5 +1,19 @@
 # Changelog
 
+## counter/v0.1.0 (unreleased)
+
+Amendment A9 (ADR 0010, neozp#26). Nothing changes for an app that doesn't
+import the new module.
+
+- **The nested module `github.com/epistemer/models/counter`**, on pgx
+  v5.9.2 and shopspring/decimal v1.4.0: a count and a sum per subject, name
+  and period, in the app's PostgreSQL transaction.
+  - `Schema`, the table `counters`, for the app's migrations.
+  - `Get`, `Add` and `Lock` over a `pgx.Tx`. `Lock` makes a check against
+    a limit safe when events arrive together.
+  - `Span` (`Day`, `Month`), `Period`, `ParsePeriod` and `Calendar`.
+  - Errors: `ErrKey`, `ErrSpan` and `ErrPeriod`.
+
 ## v0.7.0 and migrate/v0.7.0 (2026-12-11)
 
 Amendment A7, locked by epistemer on 2026-12-11 with the defaults of M1–M8

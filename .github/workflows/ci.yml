@@ -54,7 +54,7 @@ jobs:
       - name: Run staticcheck
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27.x'
         run: |
-          for m in . gentest examples/shop migrate; do
+          for m in . gentest examples/shop migrate counter; do
             (cd "$m" && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...)
           done
 
@@ -62,7 +62,7 @@ jobs:
       - name: Check every go.mod is tidy
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.26.x'
         run: |
-          for m in . gentest examples/shop testdata/sqlc migrate; do
+          for m in . gentest examples/shop testdata/sqlc migrate counter; do
             (cd "$m" && go mod tidy -diff)
           done
 
@@ -76,6 +76,12 @@ jobs:
       # the postgres job.
       - name: Test the migrate module
         working-directory: migrate
+        run: go build ./... && go vet ./... && go test -race ./...
+
+      # A9: the counter module. Its PostgreSQL tests skip here and run in
+      # the postgres job.
+      - name: Test the counter module
+        working-directory: counter
         run: go build ./... && go vet ./... && go test -race ./...
 
       - name: Test the nested modules
@@ -160,6 +166,10 @@ jobs:
       # gentest and the example, on migratetest's databases.
       - name: Run the migrate tests
         working-directory: migrate
+        run: go test -race -count=1 -v ./...
+
+      - name: Run the counter tests
+        working-directory: counter
         run: go test -race -count=1 -v ./...
 
       - name: Run gentest's and the example's database tests

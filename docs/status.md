@@ -3,6 +3,33 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-11 — A9: counters per period (M11.1, M11.2)
+
+**Decided** by Claude as owner under neozp D19 (additive is the package's
+call), so you can overturn it: [neozp#26](https://github.com/epistemer/neozp/issues/26)
+is a nested module, `github.com/epistemer/models/counter`
+([ADR 0010](adr/0010-counters-per-period.md), amendment A9, interface
+§4.10).
+
+**Landed (on the PR):**
+- `Schema` (table `counters`, amounts `numeric`, a check on the period's
+  text), and `Get`, `Add` and `Lock` over the app's `pgx.Tx`.
+- `Span` (`Day`, `Month`), `Period` (`String`, `Next`, `ParsePeriod`) and
+  `Calendar` (`In(loc).Period(span, t)`).
+- `Lock` creates a zero row where none exists and locks in a fixed order.
+  Its test runs twelve events at once against a limit of three on a
+  counter with no row: exactly three pass. With `Get` in its place, five
+  passed in a trial run.
+- CI: the module joins staticcheck, the tidy check, the race tests and the
+  PostgreSQL job.
+
+**Review:** not cross-family. Gemini (agy) can't be reached from this
+cloud session. A Gemini review is owed before `counter/v0.1.0` (M11.3).
+
+**Waiting on you:** where it lives (ADR 0010 C1). Taken: a nested module of
+models. The other choice is a repository of its own, `epistemer/counters`.
+And the merge: this repository doesn't auto-merge.
+
 ## 2026-12-11 — A7: migrations and seeds (v0.7.0, M9.2–M9.4)
 
 **Locked** by you on 2026-12-11, with the defaults of M1–M8.

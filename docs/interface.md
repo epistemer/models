@@ -1,7 +1,7 @@
 # models — Developer Interface (v1, locked)
 
 > Status: **locked by epistemer on 2026-11-14** (roadmap M1.5). Any change
-> needs an amendment, recorded in §11 (A1–A7). This document covers what
+> needs an amendment, recorded in §11 (A1–A7, A9). This document covers what
 > an app writes and what it gets back; why it is so is in
 > [ADR 0001](adr/0001-models-on-sqlc.md), [ADR 0002](adr/0002-spike-s1-zp-labels.md)
 > and, for `views`, [ADR 0005](adr/0005-view-listings.md),
@@ -23,6 +23,7 @@
 | D9 | Versions | genx `v0.2.0` or later, i18n `v0.2.0` or later, sqlc requests of `v1.29.0`'s shape (`sqlc.request/v1`) |
 | D10 | Module path | `github.com/epistemer/models`, package `models`, with only the metafile, its templates and a `doc.go`; packages `listing` (§4.4), `option` (§4.5) and `column` (§4.6) |
 | D11 | Migrations and seeds | The nested module `github.com/epistemer/models/migrate` runs an app's golang-migrate files and its seeds, and `migrate/migratetest` tests them (A7, §4.8, §4.9) |
+| D12 | Counters | The nested module `github.com/epistemer/models/counter` keeps a count and a sum per subject and period in the app's transaction (A9, §4.10) |
 
 ## 1. Principles
 
@@ -776,6 +777,80 @@ second throwaway schema can't use an extension the first one created
 (`CREATE EXTENSION` is per database). Eight databases are created in
 parallel in about 1.1 s.
 
+### 4.10 Package counter (A9)
+
+`github.com/epistemer/models/counter` is a nested module of its own. It
+requires pgx v5.9.2 or later and shopspring/decimal v1.4.0 or later;
+models' root module doesn't import it. Why it is so is
+[ADR 0010](adr/0010-counters-per-period.md).
+
+```go
+// Schema creates the table counters; the app copies it into a migration.
+const Schema string
+
+type Subject struct{ Type, ID string } // "merchant" and "42"
+type Key struct {
+	Subject Subject
+	Name    string // "payments"
+	Period  Period
+}
+type Value struct {
+	Count  int64
+	Amount decimal.Decimal
+}
+
+// Get reads a counter; one never fed is zero.
+func Get(ctx context.Context, tx pgx.Tx, k Key) (Value, error)
+
+// Add adds to a counter; count and amount may be negative.
+func Add(ctx context.Context, tx pgx.Tx, k Key, count int64, amount decimal.Decimal) error
+
+// Lock takes each counter's row lock until the transaction ends, creating
+// a zero counter where none exists, and returns the values in the order of
+// keys. Counters are locked in one fixed order.
+func Lock(ctx context.Context, tx pgx.Tx, keys ...Key) ([]Value, error)
+
+type Span string // what a rule names
+const (
+	Day   Span = "day"
+	Month Span = "month"
+)
+
+// Period is one day or one calendar month: a date, not an instant.
+type Period struct{ /* … */ }
+func (p Period) Span() Span
+func (p Period) String() string // "2026-12-11", "2026-12"
+func (p Period) Next() Period
+func (p Period) IsZero() bool
+func ParsePeriod(s string) (Period, error)
+
+// Calendar turns instants into periods in the app's zone.
+type Calendar struct{ /* … */ }
+func In(loc *time.Location) Calendar // panics on nil
+func (c Calendar) Period(span Span, t time.Time) (Period, error)
+
+var (
+	ErrKey    = errors.New("counter: incomplete key")   // no subject type, name or period
+	ErrSpan   = errors.New("counter: unknown span")
+	ErrPeriod = errors.New("counter: not a period")
+)
+```
+
+- **In the app's transaction.** `Get`, `Add` and `Lock` take a `pgx.Tx`,
+  so an event that rolls back never counts.
+- **Exact.** The column is `numeric`; no float holds an amount.
+- **A check against a limit** takes `Lock` first, then reads the values it
+  returns and calls `Add`. Two transactions can't then both pass on the old
+  figure. A `SELECT … FOR UPDATE` alone locks nothing for a counter that
+  was never fed. An app whose writers of a counter all take another lock
+  first (the subject's balance row, say) may rely on that one.
+- **Ids are text**, and an empty subject id is allowed (the app's own
+  settings); an empty subject type or name is refused (`ErrKey`).
+- The table refuses a period that isn't `YYYY-MM` or `YYYY-MM-DD`.
+- `Lock` leaves a zero row behind for a counter it created.
+
+`counter` has no text a person sees, so it writes no labels.
+
 ## 5. Labels
 
 ### 5.1 Naming functions
@@ -1308,3 +1383,22 @@ The choices as locked:
 | M6 | `To(ctx, 0)` outside tests | Allowed, as golang-migrate allows it | Refused |
 | M7 | What undoing does to the seeds' record | `To(ctx, 0)` empties it; a partial `To` keeps it | Record each seed's version and forget those above the target, which risks duplicate rows when a seed's tables survived |
 | M8 | Test isolation | A database per test (needs CREATEDB) | A schema per test, with `public` on the `search_path` and extensions created `WITH SCHEMA public` |
+
+### A9. Counters per subject and period (2026-12-11, for counter/v0.1.0)
+
+Decided by Claude as owner on 2026-12-11 under neozp D19, which makes an
+additive change the package's call; epistemer can overturn any of it. It
+answers [neozp#26](https://github.com/epistemer/neozp/issues/26). The
+design is [ADR 0010](adr/0010-counters-per-period.md), the interface §4.10.
+A new nested module, `github.com/epistemer/models/counter`: nothing changes
+for an app that doesn't import it, and models' root module is unchanged.
+
+| | Choice | Taken | Alternative |
+|---|---|---|---|
+| C1 | Where it lives | A nested module of models | A repository of its own, `epistemer/counters` (put to epistemer) |
+| C2 | The amount | `shopspring/decimal`, stored as `numeric` | `pgtype.Numeric`; int64 minor units |
+| C3 | Ids | Text | bigint |
+| C4 | Shape | Package functions over a `pgx.Tx` | A `New` with options |
+| C5 | The lock | A helper, `Lock`, plus guidance | Guidance only |
+| C6 | Periods | Day and month, by `Span` and `Calendar` | Weeks and rolling windows now |
+| C7 | The table | `counters` | `counter_values` |

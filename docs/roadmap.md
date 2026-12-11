@@ -49,6 +49,7 @@ sqlc generate  →  models/codegen_request.json (sqlc.request/v1, foreign)
 | [M7](#m7--confab-iteration-1-v050) | Confab iteration 1's findings: amendment A5, `v0.5.0` | M6 |
 | [M8](#m8--a-listing-that-skips-its-total-v060) | Amendment A6: `listing.Query.NoTotal`, `v0.6.0` | M7 |
 | [M9](#m9--migrations-and-seeds-v070) | Amendment A7: the nested module `migrate`, its seeds and `migratetest`, `v0.7.0` | M8 |
+| [M11](#m11--counters-per-period-counterv010) | Amendment A9: the nested module `counter`, `counter/v0.1.0` | M9 |
 
 ## Definition of done (every work item)
 
@@ -168,6 +169,17 @@ The design is [ADR 0009](adr/0009-migrations-and-seeds.md).
 | ☑ | M9.2 | The nested module `migrate`: `Migrator` (`Up`, `To`, `Force`, `Status`, `Seed`) and `migratetest` | M | Tests against PostgreSQL: up, to, a dirty database and `Force`, a cancelled context, seeds applied once, a failing seed rolled back and unrecorded, refusals; the round trip catches a down migration that leaves a table |
 | ☑ | M9.3 | gentest's shop schema and the example become migrations directories; the example gets a seed and a `migrate` command | S | `sqlc diff` shows the requests unchanged; the PostgreSQL tests use `migratetest.Pool` |
 | ☑ | M9.4 | Interface A7, README, CHANGELOG, the skill, a cross-model review, tags `v0.7.0` and `migrate/v0.7.0` | S | Tags pushed |
+
+## M11 — Counters per period (`counter/v0.1.0`)
+
+neozp#26, decided under neozp D19 ([ADR 0010](adr/0010-counters-per-period.md),
+amendment A9).
+
+| ✓ | ID | Item | Size | Done when |
+|---|----|------|------|-----------|
+| ☑ | M11.1 | ADR 0010 and amendment A9 ([§4.10](interface.md#410-package-counter-a9)) | S | Merged |
+| ☑ | M11.2 | The nested module `counter`: `Schema`, `Get`, `Add`, `Lock`, `Span`, `Period`, `Calendar` | S | Tests against PostgreSQL: a rolled-back event counts nothing, exact decimal sums, a limit held under twelve events at once with no row yet, opposite lock orders without deadlock, refusals |
+| ☐ | M11.3 | A cross-model review, and the tag `counter/v0.1.0` | S | Tag pushed |
 
 ## After v0.3.0 (backlog)
 

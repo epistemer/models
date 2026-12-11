@@ -217,6 +217,24 @@ go get github.com/epistemer/models/migrate@latest
 
 [examples/shop](examples/shop/README.md) migrates, seeds and lists.
 
+## Counters per period
+
+The nested module `github.com/epistemer/models/counter` keeps a count and a
+sum for each subject, name and period (a day or a calendar month in the
+app's zone), changed in the app's transaction (interface §4.10):
+
+```go
+cal := counter.In(cairo)
+day, _ := cal.Period(counter.Day, now)
+key := counter.Key{Subject: counter.Subject{Type: "merchant", ID: "42"}, Name: "transfers", Period: day}
+
+v, err := counter.Lock(ctx, tx, key) // check a limit safely
+if v[0].Count+1 > limit { /* refuse */ }
+err = counter.Add(ctx, tx, key, 1, amount)
+```
+
+Copy `counter.Schema` into a migration of the app's own.
+
 ## What you get
 
 | SQL | Key | Variable | Path |
