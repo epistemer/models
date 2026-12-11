@@ -26,9 +26,12 @@ taken for you, what's next, and what's waiting on you.
 - The PostgreSQL job used to run only gentest's listing tests; it now runs
   all of them.
 
-**Review:** no cross-family model was free; every Gemini model was cooling
-down for about 70 hours. The release was checked by the session's advisor
-(see the PR).
+**Review** [0018](reviews/0018-release-v0.7.0.md): not cross-family. No
+Gemini model was free; all were cooling down for about 70 hours. The
+session's advisor caught the release's one real bug: a second replica that
+started during a migration read the database as dirty. `Up`, `To` and
+`Seed` now hold one lock of the runner's own, and `TestReplicas` passes. A
+Gemini review is a follow-up on the board.
 
 **Tagged:** `v0.7.0` and `migrate/v0.7.0`.
 
