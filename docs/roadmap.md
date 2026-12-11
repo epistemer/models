@@ -179,7 +179,7 @@ own functions (neozp D18). ZaynPay is the first app that needs it.
 | ✓ | ID | Item | Size | Done when |
 |---|----|------|------|-----------|
 | ☑ | M10.1 | Amendment A8 ([§11](interface.md#a8-seeds-that-call-the-apps-functions-2026-12-11-for-migratev080)) and `Seed.Ended` | S | Tests against PostgreSQL: `Ended` after the commit and after a rollback, before the next seed, never for a skipped seed, and after a failed commit |
-| ☐ | M10.2 | Tag `migrate/v0.8.0` | S | The tag resolves through the module proxy |
+| ☑ | M10.2 | Tag `migrate/v0.8.0` | S | The tag resolves through the module proxy |
 
 ## M11 — Counters per period (`counter/v0.1.0`)
 

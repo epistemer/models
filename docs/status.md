@@ -54,7 +54,7 @@ names the seed.
 **Review:** not cross-family. agy isn't reachable from this cloud session;
 a Gemini review is a follow-up.
 
-**Next:** tag `migrate/v0.8.0` (M10.2) once this merges.
+**Tagged:** `migrate/v0.8.0` on the merge of #22, pushed by epistemer; it resolves through the module proxy, and ZaynPay requires it (M10.2).
 
 **Waiting on you:** nothing.
 
