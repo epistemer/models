@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"strings"
@@ -429,5 +430,85 @@ func TestReplicas(t *testing.T) {
 	together("Up again", func(m *migrate.Migrator) error { return m.Up(t.Context()) })
 	if s := status(t, a); !s.Current() {
 		t.Errorf("after both: %+v", s)
+	}
+}
+
+// A8: Ended learns how each seed's transaction ended, after it ended, and
+// before the next seed begins.
+func TestSeedsEnded(t *testing.T) {
+	pool := empty(t)
+	m := migrator(t, pool, "ok")
+	ctx := t.Context()
+	if err := m.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var events []string
+	visible := func(title string) bool {
+		var n int
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM item WHERE title = $1", title).Scan(&n); err != nil {
+			t.Error(err)
+		}
+		return n > 0
+	}
+	step := func(name string, err error) migrate.Seed {
+		var ran []string
+		s := seed(name, &ran, err)
+		run := s.Run
+		s.Run = func(ctx context.Context, tx pgx.Tx) error {
+			events = append(events, "run "+name)
+			return run(ctx, tx)
+		}
+		s.Ended = func(_ context.Context, committed bool) {
+			// The transaction has ended: another connection sees its row
+			// only when it committed.
+			events = append(events, fmt.Sprintf("ended %s %v %v", name, committed, visible(name)))
+		}
+		return s
+	}
+
+	boom := errors.New("boom")
+	err := m.Seed(ctx, step("a", nil), step("b", nil), step("c", boom), step("d", nil))
+	if !errors.Is(err, boom) {
+		t.Fatalf("a failing seed: %v", err)
+	}
+	want := "run a,ended a true true,run b,ended b true true,run c,ended c false false"
+	if got := strings.Join(events, ","); got != want {
+		t.Errorf("events\n got %s\nwant %s", got, want)
+	}
+
+	// A seed already recorded isn't run, and Ended isn't called.
+	events = nil
+	if err := m.Seed(ctx, step("a", nil), step("c", nil)); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Join(events, ","), "run c,ended c true true"; got != want {
+		t.Errorf("events after a retry: %s, want %s", got, want)
+	}
+
+	// A failing commit: Run succeeds, the commit doesn't, and the seed stays
+	// unrecorded.
+	events = nil
+	late := migrate.Seed{Name: "late",
+		Run: func(ctx context.Context, tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `CREATE TABLE late (x int UNIQUE DEFERRABLE INITIALLY DEFERRED);
+				INSERT INTO late VALUES (1), (1)`)
+			return err
+		},
+		Ended: func(_ context.Context, committed bool) {
+			events = append(events, fmt.Sprintf("ended late %v", committed))
+		},
+	}
+	if err := m.Seed(ctx, late); err == nil || !strings.Contains(err.Error(), `"late"`) {
+		t.Errorf("a failing commit: %v", err)
+	}
+	if got := strings.Join(events, ","); got != "ended late false" {
+		t.Errorf("events after a failing commit: %s", got)
+	}
+	var recorded bool
+	if err := pool.QueryRow(ctx, "SELECT EXISTS (SELECT FROM schema_seeds WHERE name = 'late')").Scan(&recorded); err != nil {
+		t.Fatal(err)
+	}
+	if recorded || exists(t, pool, "late") {
+		t.Error("a seed whose commit failed left its record or its table")
 	}
 }

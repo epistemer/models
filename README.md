@@ -202,10 +202,14 @@ go get github.com/epistemer/models/migrate@latest
 - **Startup.** Call `migrate.New(ctx, pool, migrations)`, then `Up(ctx)`.
 - **Seeds.** `Seed(ctx, seeds...)` runs each `migrate.Seed{Name, Run}`
   once per database, in its own transaction. `Run` gets a `pgx.Tx`, which
-  the app's sqlc queries take.
-- **What isn't a seed.** Reference data that production needs belongs in
-  an up-migration. Users, groups and permissions belong to auth and access,
-  which models doesn't import, so the app seeds them itself.
+  the app's sqlc queries take, or which `Run` wraps in the app's own
+  transaction type to call its business functions. `Ended`, when set,
+  learns whether that transaction committed, so the app's after-commit
+  hooks run there.
+- **What isn't a seed.** Plain reference data belongs in an up-migration;
+  data that must pass the app's rules may be a seed. Users, groups and
+  permissions belong to auth and access, which models doesn't import, so
+  the app seeds them itself.
 - **Failures.** A file is atomic, and a failed one leaves the database
   dirty until `Force`. A new enum value can't be used in the file that adds
   it.

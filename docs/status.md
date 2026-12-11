@@ -3,6 +3,34 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-11 — A8: seeds that call the app's functions (M10.1)
+
+**Decided** by epistemer on 2026-12-11, locking A7 (neozp D18): a seed may
+be a Go step that calls the app's own functions, not only SQL.
+
+**Decided for you** (additive, so the package's call under neozp D19; you
+can overturn it): the shape is one optional field, `Seed.Ended(ctx,
+committed)`, called once the seed's transaction has committed or rolled
+back, before the next seed, and never for a skipped seed. An app wraps the
+`pgx.Tx` in its own transaction type in `Run` and runs that type's
+after-commit hooks in `Ended`. ADR 0009 D5 no longer says "SQL only".
+Alternatives in [A8](interface.md#a8-seeds-that-call-the-apps-functions-2026-12-11-for-migratev080).
+
+**Landed:** `Seed.Ended`, its test against PostgreSQL (after a commit,
+after a failing `Run`, after a failing commit, skipped seeds, order), the
+interface, the ADR note, README and CHANGELOG. A failed commit's error now
+names the seed.
+
+**Checked:** ZaynPay's whole suite passes with its seed adapter moved onto
+`Ended`, in one `Seed` call under one lock.
+
+**Review:** not cross-family. agy isn't reachable from this cloud session;
+a Gemini review is a follow-up.
+
+**Next:** tag `migrate/v0.8.0` (M10.2) once this merges.
+
+**Waiting on you:** nothing.
+
 ## 2026-12-11 — A7: migrations and seeds (v0.7.0, M9.2–M9.4)
 
 **Locked** by you on 2026-12-11, with the defaults of M1–M8.
