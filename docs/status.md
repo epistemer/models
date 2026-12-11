@@ -33,7 +33,9 @@ started during a migration read the database as dirty. `Up`, `To` and
 `Seed` now hold one lock of the runner's own, and `TestReplicas` passes. A
 Gemini review is a follow-up on the board.
 
-**Tagged:** `v0.7.0` and `migrate/v0.7.0`.
+**Tagged:** `v0.7.0` and `migrate/v0.7.0`. Both resolve through the
+module proxy and build in an empty module, and the root module's `go.mod`
+and `go.sum` are unchanged since v0.6.0.
 
 **Next:** Confab, in the example repo, can move `db/schema.sql` into
 migrations and use the runner (a follow-up on the board).
