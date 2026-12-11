@@ -186,6 +186,37 @@ func TestGenerated(t *testing.T) { genxtest.AssertGenerated(t) }
 
 People then translate the labels in the running app; see i18n.
 
+## Migrations and seeds
+
+The nested module `github.com/epistemer/models/migrate` runs an app's
+golang-migrate files and its seeds, and `migrate/migratetest` tests them
+(interface §4.8, §4.9):
+
+```bash
+go get github.com/epistemer/models/migrate@latest
+```
+
+- **Files.** Keep the migrations as `db/migrations/NNNNNN_name.up.sql` and
+  `.down.sql`, and point sqlc's `schema:` at that directory. sqlc skips the
+  down files.
+- **Startup.** Call `migrate.New(ctx, pool, migrations)`, then `Up(ctx)`.
+- **Seeds.** `Seed(ctx, seeds...)` runs each `migrate.Seed{Name, Run}`
+  once per database, in its own transaction. `Run` gets a `pgx.Tx`, which
+  the app's sqlc queries take.
+- **What isn't a seed.** Reference data that production needs belongs in
+  an up-migration. Users, groups and permissions belong to auth and access,
+  which models doesn't import, so the app seeds them itself.
+- **Failures.** A file is atomic, and a failed one leaves the database
+  dirty until `Force`. A new enum value can't be used in the file that adds
+  it.
+- **Tests.**
+  - `migratetest.Pool(t, url, migrations)` gives each test a database of
+    its own, with every migration applied. The role needs CREATEDB.
+  - `migratetest.RoundTrip` proves that every down migration undoes its up.
+  - `migratetest.Fixtures` loads SQL rows.
+
+[examples/shop](examples/shop/README.md) migrates, seeds and lists.
+
 ## What you get
 
 | SQL | Key | Variable | Path |

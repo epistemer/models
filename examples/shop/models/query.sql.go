@@ -7,7 +7,44 @@ package models
 
 import (
 	"context"
+	"time"
 )
+
+const addCustomer = `-- name: AddCustomer :exec
+INSERT INTO shop_customer (id, email, full_name) VALUES ($1, $2, $3)
+`
+
+type AddCustomerParams struct {
+	ID       int64
+	Email    string
+	FullName string
+}
+
+func (q *Queries) AddCustomer(ctx context.Context, arg AddCustomerParams) error {
+	_, err := q.db.Exec(ctx, addCustomer, arg.ID, arg.Email, arg.FullName)
+	return err
+}
+
+const addOrder = `-- name: AddOrder :exec
+INSERT INTO shop_order (id, customer_id, status, placed_at) VALUES ($1, $2, $3, $4)
+`
+
+type AddOrderParams struct {
+	ID         int64
+	CustomerID int64
+	Status     OrderStatus
+	PlacedAt   time.Time
+}
+
+func (q *Queries) AddOrder(ctx context.Context, arg AddOrderParams) error {
+	_, err := q.db.Exec(ctx, addOrder,
+		arg.ID,
+		arg.CustomerID,
+		arg.Status,
+		arg.PlacedAt,
+	)
+	return err
+}
 
 const listOrders = `-- name: ListOrders :many
 SELECT id, customer_id, status, placed_at FROM shop_order ORDER BY placed_at DESC

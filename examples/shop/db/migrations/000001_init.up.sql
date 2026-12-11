@@ -1,5 +1,5 @@
--- The example shop's schema. Tables carry the prefix shop_, which the
--- labels leave out (genx.yaml sets table_prefix).
+-- The example shop's first migration. Tables carry the prefix shop_, which
+-- the labels leave out (genx.yaml sets table_prefix).
 CREATE TYPE order_status AS ENUM ('pending', 'paid', 'shipped', 'cancelled');
 
 CREATE TABLE shop_customer (

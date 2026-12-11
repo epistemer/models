@@ -3,6 +3,43 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-11 — A7: migrations and seeds (v0.7.0, M9.2–M9.4)
+
+**Locked** by you on 2026-12-11, with the defaults of M1–M8.
+
+**Landed:**
+- The nested module `migrate`: `Migrator` (`Up`, `To`, `Force`, `Status`,
+  `Seed`) on golang-migrate v4.20.1 and pgx v5.9.2, and `migratetest`
+  (`Pool`, `RoundTrip`, `Fixtures`). The root module's go.mod is unchanged.
+- The shop fixture's `schema.sql` is now two migrations, and the requests
+  change only in `settings.schema`. gentest's PostgreSQL tests use
+  `migratetest`, and round-trip the shop's migrations.
+- The example migrates, seeds a demo shop once and lists it.
+- CI runs the module's tests and every database test of gentest and the
+  example in the PostgreSQL job.
+
+**Found while building:**
+- golang-migrate's `GracefulStop` races with itself under `-race`. The
+  runner now steps one migration at a time and checks the context before
+  each, which keeps A7's contract.
+- `Seed` takes a second connection from the pool, now written in §4.8.
+- The PostgreSQL job used to run only gentest's listing tests; it now runs
+  all of them.
+
+**Review** [0018](reviews/0018-release-v0.7.0.md): not cross-family. No
+Gemini model was free; all were cooling down for about 70 hours. The
+session's advisor caught the release's one real bug: a second replica that
+started during a migration read the database as dirty. `Up`, `To` and
+`Seed` now hold one lock of the runner's own, and `TestReplicas` passes. A
+Gemini review is a follow-up on the board.
+
+**Tagged:** `v0.7.0` and `migrate/v0.7.0`.
+
+**Next:** Confab, in the example repo, can move `db/schema.sql` into
+migrations and use the runner (a follow-up on the board).
+
+**Waiting on you:** nothing.
+
 ## 2026-12-11 — migrations and seeds, the design (M9.1)
 
 **Decided** by epistemer on 2026-12-11: models owns the migration runner and
@@ -10,7 +47,7 @@ a test kit (superseding neozp D12 R3, now neozp D17), runs seeds too, and
 keeps golang-migrate as the engine.
 
 **Landed (docs):** [ADR 0009](adr/0009-migrations-and-seeds.md), roadmap M9
-and the [draft of amendment A7](drafts/a7-migrate.md): the nested module
+and the [draft of amendment A7 (now [interface §11](interface.md#a7-migrations-and-seeds-2026-12-11-for-v070)): the nested module
 `migrate` (`Migrator`: `Up`, `To`, `Force`, `Status`, `Seed`) and
 `migratetest` (a database per test, a round trip, fixtures), with eight
 choices, each with a default.
@@ -31,7 +68,7 @@ checked and confirmed in S3. The others: seeds survive a down, seeds race
 between replicas, and a database newer than its files. M9's release review
 goes to Gemini.
 
-**Waiting on you:** A7's lock (M1–M8, each with a default).
+**Locked:** A7, by you the same day, with the defaults of M1–M8.
 
 ## 2026-12-02 — A6: a listing that skips its total (v0.6.0, M8)
 

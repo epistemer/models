@@ -3,7 +3,7 @@
     "version": "2",
     "engine": "postgresql",
     "schema": [
-      "../testdata/shop/schema.sql"
+      "../testdata/shop/migrations"
     ],
     "queries": [
       "../testdata/shop/query.sql"

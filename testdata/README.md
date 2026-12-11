@@ -6,7 +6,7 @@ from zp.
 
 | Directory | Schema | Request |
 |-----------|--------|---------|
-| [shop](shop/schema.sql) | Five enums (one with no values), five tables (four with the prefix `shop_`), two views, comments | `shop/request.json` |
+| [shop](shop/migrations/) | Two migrations (types, then tables and views), and a [fixture](shop/fixtures/listing.sql) of rows for gentest's listing tests. Five enums (one with no values), five tables (four with the prefix `shop_`), two views, comments | `shop/request.json` |
 | [plain](plain/schema.sql) | One table, no enums, no prefix | `plain/request.json` |
 | [sqlc](sqlc/go.mod) | A nested module that pins sqlc v1.29.0 as a tool, so the root module doesn't depend on it | – |
 

@@ -1,15 +1,12 @@
 package shopptr_test
 
 import (
-	"context"
-	"fmt"
-	"math/rand/v2"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/epistemer/models/column"
@@ -17,6 +14,7 @@ import (
 	"github.com/epistemer/models/gentest/shop"
 	"github.com/epistemer/models/gentest/shopptr"
 	"github.com/epistemer/models/listing"
+	"github.com/epistemer/models/migrate/migratetest"
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -76,40 +74,9 @@ func TestColumns(t *testing.T) {
 
 // connect makes a schema of its own with the shop's tables, and drops it
 // at the end. Skipped without MODELS_TEST_DATABASE_URL.
-func connect(t *testing.T) *pgx.Conn {
+func connect(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	url := os.Getenv("MODELS_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("MODELS_TEST_DATABASE_URL isn't set")
-	}
-	ctx := t.Context()
-	schema := fmt.Sprintf("models_test_%d", rand.Uint64())
-	cfg, err := pgx.ParseConfig(url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.RuntimeParams["search_path"] = schema
-	conn, err := pgx.ConnectConfig(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		ctx := context.Background()
-		if _, err := conn.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE"); err != nil {
-			t.Errorf("dropping %s: %v", schema, err)
-		}
-		conn.Close(ctx)
-	})
-	ddl, err := os.ReadFile("../../testdata/shop/schema.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, sql := range []string{"CREATE SCHEMA " + schema, string(ddl)} {
-		if _, err := conn.Exec(ctx, sql); err != nil {
-			t.Fatalf("%.60s: %v", sql, err)
-		}
-	}
-	return conn
+	return migratetest.Pool(t, os.Getenv("MODELS_TEST_DATABASE_URL"), os.DirFS("../../testdata/shop/migrations"))
 }
 
 // The same rows, listed through sqlc's defaults (package shop) and through

@@ -1,7 +1,7 @@
 # models — Developer Interface (v1, locked)
 
 > Status: **locked by epistemer on 2026-11-14** (roadmap M1.5). Any change
-> needs an amendment, recorded in §11 (A1–A6). This document covers what
+> needs an amendment, recorded in §11 (A1–A7). This document covers what
 > an app writes and what it gets back; why it is so is in
 > [ADR 0001](adr/0001-models-on-sqlc.md), [ADR 0002](adr/0002-spike-s1-zp-labels.md)
 > and, for `views`, [ADR 0005](adr/0005-view-listings.md),
@@ -22,6 +22,7 @@
 | D8 | Scope | The request's default schema, one request per app, sqlc's default naming options (§7) |
 | D9 | Versions | genx `v0.2.0` or later, i18n `v0.2.0` or later, sqlc requests of `v1.29.0`'s shape (`sqlc.request/v1`) |
 | D10 | Module path | `github.com/epistemer/models`, package `models`, with only the metafile, its templates and a `doc.go`; packages `listing` (§4.4), `option` (§4.5) and `column` (§4.6) |
+| D11 | Migrations and seeds | The nested module `github.com/epistemer/models/migrate` runs an app's golang-migrate files and its seeds, and `migrate/migratetest` tests them (A7, §4.8, §4.9) |
 
 ## 1. Principles
 
@@ -110,6 +111,25 @@ import (
 regenerates everything after a change to the schema, the queries or either
 YAML file; `go tool genx check` in CI runs `sqlc diff` and compares every
 generated file.
+
+**Its migrations (A7), when it uses `migrate`.** Files named
+`NNNNNN_name.up.sql` and `.down.sql` (golang-migrate's names, six digits)
+in one directory, which is also sqlc's `schema:`:
+
+```yaml
+sql:
+  - engine: "postgresql"
+    schema: "db/migrations"   # sqlc skips the .down.sql files
+    queries: "db/queries"
+```
+
+```go
+//go:embed migrations/*.sql
+var files embed.FS
+
+// Migrations is the files at the root, as migrate.New takes them.
+func Migrations() fs.FS { m, _ := fs.Sub(files, "migrations"); return m }
+```
 
 ## 3. Parameters
 
@@ -616,6 +636,146 @@ func RegisterTypes(ctx context.Context, conn *pgx.Conn) error {
 - `pgx` keeps `enums` free of the driver, so `labels` and `enums` still
   work on any `sql_package`.
 
+### 4.8 Package migrate (A7)
+
+`github.com/epistemer/models/migrate` is a nested module of its own. It
+requires golang-migrate v4.20.1 or later and pgx v5.9.2 or later; models'
+root module doesn't import it.
+
+```go
+// Migrator applies one app's migrations and seeds to one database.
+type Migrator struct{ /* … */ }
+
+// New takes the app's pool and its migrations: the files at the root of
+// migrations, named as golang-migrate names them. New creates
+// schema_migrations when it is missing, and holds one of the pool's
+// connections until Close. (M1)
+func New(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) (*Migrator, error)
+
+// Up applies every migration not yet applied. Nothing to apply is no error.
+func (m *Migrator) Up(ctx context.Context) error
+
+// To migrates up or down to version; 0 undoes every migration.
+func (m *Migrator) To(ctx context.Context, version uint) error
+
+// Force records version as applied and clean without running anything:
+// the way out of a dirty database once it was repaired by hand. 0 records
+// that no migration is applied.
+func (m *Migrator) Force(ctx context.Context, version uint) error
+
+// Status reports the applied version, whether a failed migration left it
+// dirty, and the newest version in the files.
+func (m *Migrator) Status(ctx context.Context) (Status, error)
+
+type Status struct {
+	Version uint // 0: none applied
+	Dirty   bool
+	Latest  uint // the newest version in the files
+}
+
+// Current reports a clean database at Latest.
+func (s Status) Current() bool
+
+// Seed applies each seed not yet recorded, in order, each in its own
+// transaction, and records its name in that transaction. (M2–M4)
+func (m *Migrator) Seed(ctx context.Context, seeds ...Seed) error
+
+// Seed is SQL data an environment adds once: demo rows, a first
+// organiser. Run may use the app's sqlc queries: a pgx.Tx is their DBTX. (M3)
+type Seed struct {
+	Name string // permanent: renaming a seed runs it again
+	Run  func(ctx context.Context, tx pgx.Tx) error
+}
+
+// Close gives back the connection New held; the pool stays the app's.
+func (m *Migrator) Close() error
+
+var (
+	ErrDirty      = errors.New("migrate: the database is dirty")
+	ErrAhead      = errors.New("migrate: the database is newer than the files")
+	ErrNotCurrent = errors.New("migrate: migrations aren't current") // from Seed (M4)
+)
+```
+
+**Migrations** run under golang-migrate's rules, as S3 measured them:
+
+- Its table is `schema_migrations` in the pool's current schema. Its
+  advisory lock is per database, schema and table.
+- **A file runs as one implicit transaction.** When one statement fails,
+  the file's earlier statements roll back with it. The database is left
+  dirty at that version, and every later call returns an error wrapping
+  `ErrDirty` that names the version, until `Force`.
+- A file may not use an enum value that it adds itself
+  (`ALTER TYPE … ADD VALUE`): PostgreSQL refuses it (SQLSTATE 55P04).
+  The first use goes in a later file.
+- `To(ctx, 0)` undoes every migration in turn (golang-migrate's `Down`).
+- When the database's version is newer than every file, as with an older
+  binary against a newer database, `Up` and `To` return an error wrapping
+  `ErrAhead` that names both versions. `Status` reports it, with `Version`
+  greater than `Latest`.
+- **Runners.** `Up`, `To` and `Seed` each hold one PostgreSQL advisory
+  lock, the Migrator's, for the whole call, and check the database's state
+  under it. A second runner, such as another replica starting, waits for
+  the first as long as its context allows, then finds the work done. Each
+  call takes a second connection from the pool for the lock, besides the
+  one `New` holds, so the pool needs at least two. `Status` takes no lock:
+  while another runner is inside a migration, it reports that version as
+  `Dirty`.
+- **Stopping.** A cancelled context stops the run after the migration in
+  progress (the runner moves one migration at a time and checks the context
+  before each), and the call returns the context's error, never nil.
+- `To` takes a version that is in the files, or 0; any other is refused
+  before anything runs.
+
+**Seeds:**
+
+- The record is `schema_seeds(name text PRIMARY KEY, applied_at timestamptz NOT NULL)`
+  in the pool's current schema. It is created by the first `Seed` call
+  (M2).
+- A second runner's `Seed` waits for the first (the Migrator's lock), then
+  skips what the first one recorded.
+- A name already recorded is skipped. An empty name, or one name given
+  twice in a call, is refused before anything runs.
+- Each seed's name is inserted and its `Run` called in one transaction. A
+  failing `Run` rolls back both and stops the call; the seeds before it
+  stay applied and recorded.
+- `Seed` refuses (`ErrNotCurrent`) unless `Status().Current()`, so a seed
+  never writes into an old schema (M4).
+- **Undoing:** `To(ctx, 0)` also empties `schema_seeds`, since every seeded
+  row is gone with the tables. A partial `To` keeps the record, so a seed
+  whose rows a down migration removed runs again only after `To(ctx, 0)`.
+  Write seeds to be safe to run again (`ON CONFLICT DO NOTHING`) (M7).
+
+`migrate` has no text a person sees, so it writes no labels.
+
+### 4.9 Package migratetest (A7)
+
+`github.com/epistemer/models/migrate/migratetest` gives an app's tests a
+database of their own (M5, M8):
+
+```go
+// Pool creates a database for the test on the server of url, applies
+// every migration, and returns a pool on it. The database is dropped at
+// cleanup. url names a database the role can connect to, and the role
+// needs CREATEDB. The test is skipped when url is "".
+func Pool(t testing.TB, url string, migrations fs.FS) *pgxpool.Pool
+
+// RoundTrip applies every migration, undoes them all, and applies them
+// again, in a database of its own. It fails the test when a step fails,
+// or when undoing them all leaves a table, view, type, sequence, function
+// or extension behind. It is skipped when url is "".
+func RoundTrip(t testing.TB, url string, migrations fs.FS)
+
+// Fixtures runs each file of fixtures that matches pattern (fs.Glob), in
+// name order, in one transaction on pool.
+func Fixtures(t testing.TB, pool *pgxpool.Pool, fixtures fs.FS, pattern string)
+```
+
+A database per test isolates what a schema can't: S3 showed that a
+second throwaway schema can't use an extension the first one created
+(`CREATE EXTENSION` is per database). Eight databases are created in
+parallel in about 1.1 s.
+
 ## 5. Labels
 
 ### 5.1 Naming functions
@@ -748,6 +908,11 @@ a refusal, or a method nothing calls; never in a wrong key.
 | The same, changing a constant's name | `zz_<package>_enums.go` doesn't compile: `undefined: <Const>`. Keys are unaffected |
 | `omit_unused_structs: true`, when an enum isn't used by any query | sqlc leaves the type out: `undefined: <Type>` |
 | An `overrides` entry for an enum's database type | sqlc still declares the enum's type, so `Label()` compiles, but the fields and parameters it overrides have the other type, which has no `Label()` |
+| (A7) Migrations in another format (goose, Atlas, one `schema.sql`) | Not read; rename them to golang-migrate's names |
+| (A7) Another engine | `migrate` runs on PostgreSQL only, as `views` does |
+| (A7) An enum value added and used in one file | PostgreSQL refuses it (55P04); use it in a later file |
+| (A7) A seed that writes outside its transaction (bbolt, auth, a mail) | Not rolled back with it; keep seeds SQL only (ADR 0009, D5) |
+| (A7) A test role without CREATEDB | `migratetest` fails the test and says so |
 | `out` or `package` in `gen: go:` that differ from `dir` and `package` | models' files land in another directory or package: `zz_<package>_enums.go` doesn't compile there, and labels sit apart from the models |
 | A second `sql:` block whose request is also declared in `genx.yaml` | Refused (§6). One whose request isn't declared is never seen |
 | Tables or enums in another schema | Refused (§6) |
@@ -1104,3 +1269,42 @@ NoTotal bool // don't count the rows that match; List<Type> returns a total of -
   sets it (ui's own change, in its next amendment); a table that shows a
   count doesn't.
 - The generated code's doc comment says the total is `-1` for such a query.
+
+### A7. Migrations and seeds (2026-12-11, for v0.7.0)
+
+Locked by epistemer on 2026-12-11 with the defaults of M1–M8; the design
+is [ADR 0009](adr/0009-migrations-and-seeds.md) (neozp D17, which
+supersedes D12 R3's line on migrations). A nested module,
+`github.com/epistemer/models/migrate`, with `migratetest` (§4.8, §4.9), the
+layout of an app's migrations (§2) and five limits (§7). It changes
+nothing for an app that doesn't import it: a minor version, `v0.7.0`, and
+the module's first tag, `migrate/v0.7.0`.
+
+Changed after the lock, while building M9.2, by Claude as owner. Each
+changes no call's signature, and each can be overturned:
+
+- **The runner steps** one migration at a time and checks the context
+  before each, instead of golang-migrate's `GracefulStop`, which races with
+  itself under the race detector. The contract for a cancelled context is
+  unchanged.
+- **The runner's own lock** covers a whole `Up`, `To` or `Seed`, with the
+  state checks under it. Without it, a second replica that started during
+  a migration read the database as dirty and failed (a test of two
+  replicas showed it). So waiting for another runner follows the context,
+  not golang-migrate's 15 s.
+- **The pool needs two connections**: `Up`, `To` and `Seed` each take one
+  for the lock, besides the one `New` holds.
+- **`To` refuses a version that isn't in the files**, before anything runs.
+
+The choices as locked:
+
+| | Choice | Locked | Alternative |
+|---|---|---|---|
+| M1 | How `New` reaches the database | The app's `*pgxpool.Pool`, as Confab's store holds | A getter interface for a URL, as cfgx libraries take settings (models would open its own connection, and see the URL) |
+| M2 | The seeds' table | `schema_seeds`, next to golang-migrate's `schema_migrations` | `models_seeds` |
+| M3 | A seed's shape | A struct, `Seed{Name, Run}` | An interface, `Name()` and `Seed(ctx, tx)`, for seeds that carry state |
+| M4 | Seeding a database that isn't current | Refused (`ErrNotCurrent`) | Allowed |
+| M5 | How tests find the server | A `url` argument; skipped when `""` | A fixed environment variable that `migratetest` reads |
+| M6 | `To(ctx, 0)` outside tests | Allowed, as golang-migrate allows it | Refused |
+| M7 | What undoing does to the seeds' record | `To(ctx, 0)` empties it; a partial `To` keeps it | Record each seed's version and forget those above the target, which risks duplicate rows when a seed's tables survived |
+| M8 | Test isolation | A database per test (needs CREATEDB) | A schema per test, with `public` on the `search_path` and extensions created `WITH SCHEMA public` |

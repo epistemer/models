@@ -8,15 +8,18 @@ by genx. It is interface §2 as an app writes it:
 | [sqlc.yaml](sqlc.yaml) | sqlc's config: Go models (pointers for null types, `time.Time` overrides) and the request as JSON, both into `models/` |
 | [genx.yaml](genx.yaml) | sqlc as a producer, then `labels`, `enums`, `views` and `pgx` with `table_prefix: shop_`, then i18n's `labels` |
 | [tools.go](tools.go) | The blank imports that keep models and i18n required |
-| [db/schema.sql](db/schema.sql) | The schema; `shop_order_list_view` ends in `_view`, so it gets `ListShopOrderListView` |
-| [main.go](main.go) | Prints labels and, with `DATABASE_URL` set, a page of paid orders through the listing; its `go:generate` runs genx |
+| [db/migrations/](db/migrations/) | The schema as golang-migrate files, also sqlc's `schema:`; `shop_order_list_view` ends in `_view`, so it gets `ListShopOrderListView` |
+| [db/db.go](db/db.go) | The migrations, embedded for models' `migrate` |
+| [main.go](main.go) | Prints labels and, with `DATABASE_URL` set, migrates the database, seeds a demo shop once and prints a page of paid orders through the listing; its `go:generate` runs genx |
 | [main_test.go](main_test.go) | `genx check` from a test, and a translation shown through the labels |
+| [db_test.go](db_test.go) | With `MODELS_TEST_DATABASE_URL`: the migrations' round trip and the seed applied once (`migratetest`) |
 
 ```bash
 go generate ./... && go run .
 ```
 
-With a PostgreSQL database that holds [db/schema.sql](db/schema.sql):
+With an empty PostgreSQL database (the app migrates and seeds it; run it
+again and the seed is skipped):
 
 ```bash
 DATABASE_URL=postgres://localhost/shop go run .
