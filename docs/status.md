@@ -3,6 +3,28 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-14 — fixes from the cross-model review (counter, migrate)
+
+Gemini's review (agy, each finding checked by Claude) of counter and the A8
+seeds; tests written first.
+
+- **counter:** `Lock` sorts a month before its days, so a transaction doing
+  `Add(day)` then `Add(month)` deadlocked against `Lock` (reproduced). The
+  order is now documented on `Lock` and `Add`, with a test that adding in it
+  doesn't deadlock. **Decided** for you, overturnable: document the order
+  rather than add an API that adds to several counters. The CHANGELOG dates
+  counter/v0.1.0 today.
+- **migrate:** a context cancelled after `Run` returned aborted the commit,
+  so `Ended(false)` could follow a commit the server made. The commit now
+  can't be cancelled; a commit error asks the database whether the seed is
+  recorded. **Decided** for you: when that can't be told either, `Ended`
+  isn't called and the error says the outcome is unknown (the field has no
+  "unknown"). The check takes a pool connection for at most ten seconds.
+- Not changed (minor): `Lock`'s no-op update can give 40001 under
+  repeatable read; `Get` relies on evaluation order.
+- **Next:** tag `counter/v0.1.0` and `migrate/v0.8.1` on the merge commit,
+  from your computer. This fix hasn't had a second-model review.
+
 ## 2026-12-11 — A9: counters per period (M11.1, M11.2)
 
 **Decided** by Claude as owner under neozp D19 (additive is the package's

@@ -512,3 +512,36 @@ func TestSeedsEnded(t *testing.T) {
 		t.Error("a seed whose commit failed left its record or its table")
 	}
 }
+
+// A context cancelled once Run has returned doesn't lose the seed or tell
+// Ended it rolled back: the commit can't be cancelled (review of
+// 2026-12-14).
+func TestSeedCommitOutlivesItsContext(t *testing.T) {
+	pool := empty(t)
+	m := migrator(t, pool, "ok")
+	if err := m.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var ended []bool
+	s := migrate.Seed{Name: "cancelled",
+		Run: func(ctx context.Context, tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, "INSERT INTO item (id, kind, title) VALUES (99, 'talk', 'cancelled')")
+			cancel() // the caller gives up as Run returns
+			return err
+		},
+		Ended: func(_ context.Context, committed bool) { ended = append(ended, committed) },
+	}
+	err := m.Seed(ctx, s)
+	var recorded bool
+	if err := pool.QueryRow(t.Context(), "SELECT EXISTS (SELECT FROM schema_seeds WHERE name = 'cancelled')").Scan(&recorded); err != nil {
+		t.Fatal(err)
+	}
+	if len(ended) != 1 || ended[0] != recorded {
+		t.Fatalf("Ended %v, but the seed is recorded: %v (Seed: %v)", ended, recorded, err)
+	}
+	if !recorded || err != nil {
+		t.Errorf("Seed = %v, recorded %v; want the seed committed", err, recorded)
+	}
+}

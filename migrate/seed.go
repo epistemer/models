@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -19,7 +20,10 @@ type Seed struct {
 	// Ended, when set, is called once the transaction that Run was given
 	// has ended: committed is true after its commit, and false after a
 	// rollback, when Run or the commit failed. It is called before the next
-	// seed begins, and not at all when Run wasn't called. An app whose own
+	// seed begins, and not at all when Run wasn't called. A commit runs even
+	// when ctx is cancelled after Run returns; if it fails and the database
+	// can't then say whether the seed is recorded, Ended isn't called and
+	// Seed's error says the outcome is unknown. An app whose own
 	// transaction type runs hooks after a commit runs them here (A8).
 	Ended func(ctx context.Context, committed bool)
 }
@@ -57,7 +61,7 @@ func (m *Migrator) Seed(ctx context.Context, seeds ...Seed) error {
 			return err
 		}
 		for _, s := range seeds {
-			if err := seedOnce(ctx, conn.Conn(), s); err != nil {
+			if err := seedOnce(ctx, conn.Conn(), m.recorded, s); err != nil {
 				return err
 			}
 		}
@@ -68,7 +72,13 @@ func (m *Migrator) Seed(ctx context.Context, seeds ...Seed) error {
 // seedOnce records s and runs it in one transaction, or skips it when its
 // name is already recorded. Once Run has returned, s.Ended learns how the
 // transaction ended, after its commit or its rollback.
-func seedOnce(ctx context.Context, conn *pgx.Conn, s Seed) error {
+//
+// The commit can't be cancelled: once Run has returned, a cancelled ctx
+// would abort it midway, after the server may have committed. When the
+// commit still fails, as when the connection drops, recorded asks the
+// database whether the seed's name is there, so Ended hears the truth; if
+// that can't be told either, Ended isn't called and the error says so.
+func seedOnce(ctx context.Context, conn *pgx.Conn, recorded func(context.Context, string) (bool, error), s Seed) error {
 	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return err
@@ -96,11 +106,30 @@ func seedOnce(ctx context.Context, conn *pgx.Conn, s Seed) error {
 	if err != nil {
 		return fmt.Errorf("migrate: seed %q: %w", s.Name, err)
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(context.WithoutCancel(ctx)); err != nil {
+		known, cerr := recorded(context.WithoutCancel(ctx), s.Name)
+		switch {
+		case cerr != nil:
+			ran = false // the outcome is unknown: Ended isn't told either way
+			return fmt.Errorf("migrate: seed %q: commit: %w; whether it committed is unknown: %w", s.Name, err, cerr)
+		case known:
+			committed = true
+			return nil // the server committed before the error
+		}
 		return fmt.Errorf("migrate: seed %q: commit: %w", s.Name, err)
 	}
 	committed = true
 	return nil
+}
+
+// recorded reports whether a seed's name is in schema_seeds, on a
+// connection of its own, waiting no more than ten seconds.
+func (m *Migrator) recorded(ctx context.Context, name string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var ok bool
+	err := m.pool.QueryRow(ctx, "SELECT EXISTS (SELECT FROM schema_seeds WHERE name = $1)", name).Scan(&ok)
+	return ok, err
 }
 
 // forgetSeeds empties the seeds' record, if there is one.
