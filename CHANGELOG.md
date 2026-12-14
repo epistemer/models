@@ -1,6 +1,6 @@
 # Changelog
 
-## migrate/v0.8.1 (unreleased)
+## migrate/v0.8.1 (2026-12-14)
 
 ### Fixed
 
