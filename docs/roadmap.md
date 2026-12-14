@@ -190,7 +190,7 @@ amendment A9).
 |---|----|------|------|-----------|
 | ☑ | M11.1 | ADR 0010 and amendment A9 ([§4.10](interface.md#410-package-counter-a9)) | S | Merged |
 | ☑ | M11.2 | The nested module `counter`: `Schema`, `Get`, `Add`, `Lock`, `Span`, `Period`, `Calendar` | S | Tests against PostgreSQL: a rolled-back event counts nothing, exact decimal sums, a limit held under twelve events at once with no row yet, opposite lock orders without deadlock, refusals |
-| ☐ | M11.3 | A cross-model review, and the tag `counter/v0.1.0` | S | Tag pushed |
+| ☑ | M11.3 | A cross-model review, and the tag `counter/v0.1.0` | S | Tag pushed |
 
 ## After v0.3.0 (backlog)
 

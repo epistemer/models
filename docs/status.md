@@ -3,6 +3,13 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-14 — counter/v0.1.0 and migrate/v0.8.1 tagged (M11.3)
+
+- **Landed:** `counter/v0.1.0` and `migrate/v0.8.1` are tagged on the
+  commit with the review's fixes. M11 is done.
+- **Next:** nothing on M11. Apps move to `counter/v0.1.0` when they first
+  use counters.
+
 ## 2026-12-14 — fixes from the cross-model review (counter, migrate)
 
 Gemini's review (agy, each finding checked by Claude) of counter and the A8
