@@ -287,3 +287,34 @@ func TestLockOrderAvoidsDeadlock(t *testing.T) {
 		t.Fatalf("a %+v, b %+v", va, vb)
 	}
 }
+
+// TestAddInLockOrder: Lock's order is documented, and a transaction that
+// adds to several counters in that order (a month before its days) doesn't
+// deadlock against Lock (review of 2026-12-14).
+func TestAddInLockOrder(t *testing.T) {
+	pool := db(t)
+	ctx := t.Context()
+	month, day := key(t, "a", "2026-12"), key(t, "a", "2026-12-14")
+	if month.compare(day) >= 0 {
+		t.Fatal("a month doesn't come before its days")
+	}
+	var wg sync.WaitGroup
+	for i := range 20 {
+		wg.Go(func() {
+			if err := in(t, pool, func(tx pgx.Tx) error {
+				if i%2 == 0 {
+					_, err := Lock(ctx, tx, day, month)
+					return err
+				}
+				if err := Add(ctx, tx, month, 1, dec("1")); err != nil {
+					return err
+				}
+				time.Sleep(time.Millisecond)
+				return Add(ctx, tx, day, 1, dec("1"))
+			}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+}

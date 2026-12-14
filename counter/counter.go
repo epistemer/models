@@ -99,6 +99,9 @@ func Get(ctx context.Context, tx pgx.Tx, k Key) (Value, error) {
 // Add adds count and amount to a counter in the caller's transaction, so
 // the change commits or rolls back with the event that feeds it. Either may
 // be negative, to take back an event of a past period.
+//
+// Add locks the counter's row until the transaction ends. Add to several
+// counters in the order Lock uses: a month before its days.
 func Add(ctx context.Context, tx pgx.Tx, k Key, count int64, amount decimal.Decimal) error {
 	if err := k.check(); err != nil {
 		return err
@@ -116,6 +119,13 @@ func Add(ctx context.Context, tx pgx.Tx, k Key, count int64, amount decimal.Deci
 // in the order of keys. Another transaction's Lock or Add of the same
 // counter waits. Counters are locked in one fixed order whatever the order
 // of keys, so two callers locking the same counters don't deadlock.
+//
+// The order is by subject type, subject id, name and then the period's
+// text, each compared byte by byte, so a month comes before its days
+// ("2026-12" before "2026-12-14"). Add also locks the counter it changes, so
+// a transaction that adds to several counters without calling Lock first
+// must add in this order too, or it can deadlock against a Lock of the same
+// counters: add to the month, then to the day.
 func Lock(ctx context.Context, tx pgx.Tx, keys ...Key) ([]Value, error) {
 	for _, k := range keys {
 		if err := k.check(); err != nil {

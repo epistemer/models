@@ -1,6 +1,19 @@
 # Changelog
 
-## counter/v0.1.0 (unreleased)
+## migrate/v0.8.1 (unreleased)
+
+### Fixed
+
+- **A seed's commit can't be cancelled.** A context cancelled once `Run`
+  had returned aborted the commit midway, so `Seed` reported a failure and
+  `Ended(false)` for a seed the server may have committed, and the success
+  hook never ran. The commit now runs on a context that can't be cancelled;
+  if it still fails (a dropped connection), `Seed` asks the database whether
+  the seed is recorded and tells `Ended` the truth. When even that can't be
+  told, `Ended` isn't called and the error says the outcome is unknown.
+  Found by the cross-model review of 2026-12-14.
+
+## counter/v0.1.0 (2026-12-14)
 
 Amendment A9 (ADR 0010, neozp#26). Nothing changes for an app that doesn't
 import the new module.
@@ -13,6 +26,10 @@ import the new module.
     a limit safe when events arrive together.
   - `Span` (`Day`, `Month`), `Period`, `ParsePeriod` and `Calendar`.
   - Errors: `ErrKey`, `ErrSpan` and `ErrPeriod`.
+  - `Lock`'s order is documented: by subject, name and then the period's
+    text, so a month before its days. A transaction that adds to several
+    counters without `Lock` adds in that order, or it can deadlock against
+    a `Lock` (cross-model review of 2026-12-14).
 
 ## migrate/v0.8.0 (2026-12-11)
 
