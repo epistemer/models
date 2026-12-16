@@ -20,6 +20,8 @@ complete app is `examples/shop`. The source is
 https://github.com/epistemer/models. Load the `i18n` skill too (models'
 labels are i18n keys), and the `genx` skill for the manifest.
 
+Release tags this skill is written for: `v0.7.0`, `counter/v0.1.0`, `migrate/v0.8.1`.
+
 ## The model
 
 - sqlc writes the Go models. models adds what sqlc doesn't: a translatable
