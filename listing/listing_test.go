@@ -58,6 +58,17 @@ func TestBuild(t *testing.T) {
 			args: []any{1, 2, 3, 4, 5, 6},
 		},
 		{
+			name: "a value the column holds, on a page",
+			q: listing.Query{
+				Filters: []listing.Filter{{"id", listing.Gt, 1}, {"note", listing.Has, "gift"}},
+				Limit:   10, Offset: 10,
+			},
+			rows: `SELECT "id", "status", "order", "note" FROM "order_view"` +
+				` WHERE "id" > $1 AND $2 = ANY("note") LIMIT 10 OFFSET 10`,
+			count: `SELECT count(*) FROM "order_view" WHERE "id" > $1 AND $2 = ANY("note")`,
+			args:  []any{1, "gift"},
+		},
+		{
 			name:  "search columns without a search",
 			q:     listing.Query{SearchIn: []string{"note"}, Offset: 5},
 			rows:  `SELECT "id", "status", "order", "note" FROM "order_view" OFFSET 5`,
@@ -124,6 +135,9 @@ func TestBuildRefuses(t *testing.T) {
 		{"nil value", listing.Query{Filters: []listing.Filter{{"id", listing.Eq, nil}}}, "v", columns, `filter on "id": nil value`},
 		{"typed nil value", listing.Query{Filters: []listing.Filter{{"note", listing.Ne, (*string)(nil)}}}, "v", columns, `filter on "note": nil value`},
 		{"nil slice value", listing.Query{Filters: []listing.Filter{{"note", listing.Eq, []byte(nil)}}}, "v", columns, `nil value`},
+		{"holds nil", listing.Query{Filters: []listing.Filter{{"note", listing.Has, nil}}}, "v", columns, `filter on "note": nil value`},
+		{"holds a typed nil", listing.Query{Filters: []listing.Filter{{"note", listing.Has, (*string)(nil)}}}, "v", columns, `filter on "note": nil value`},
+		{"holds in an unknown column", listing.Query{Filters: []listing.Filter{{"nope", listing.Has, "a"}}}, "v", columns, `"v" has no column "nope"`},
 		{"error after arguments", listing.Query{Search: "x", SearchIn: []string{"note"}, Filters: []listing.Filter{{"id", listing.Eq, 1}}, Sort: []listing.Sort{{Column: "nope"}}}, "v", columns, `"v" has no column "nope"`},
 		{"negative limit", listing.Query{Limit: -1}, "v", columns, `negative limit`},
 		{"negative offset", listing.Query{Offset: -1}, "v", columns, `negative offset`},

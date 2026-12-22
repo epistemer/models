@@ -24,14 +24,15 @@ type Query struct {
 	NoTotal  bool // don't count the rows that match; List<Type> returns a total of -1 (A6); a Source that copies a Query field by field must copy this too
 }
 
-// Filter keeps the rows whose Column compares to Value by Op.
+// Filter keeps the rows whose Column compares to Value by Op, or, for Has,
+// whose Column, an array, holds Value.
 type Filter struct {
 	Column string
 	Op     Op
 	Value  any // passed to the driver, which encodes it by the column's type
 }
 
-// Op is a comparison of a Filter.
+// Op is what a Filter asks of its Column.
 type Op string
 
 // The comparisons a Filter can make.
@@ -42,6 +43,10 @@ const (
 	Le Op = "<="
 	Gt Op = ">"
 	Ge Op = ">="
+
+	// Has keeps the rows whose Column, an array, holds Value, one value of the
+	// array's kind (A12). A row whose array is empty or null holds none.
+	Has Op = "has"
 )
 
 // Sort orders the rows by Column, descending when Desc.
@@ -137,7 +142,7 @@ func Build(q Query, relation string, columns []string) (rows, count string, args
 			return "", "", nil, err
 		}
 		switch f.Op {
-		case Eq, Ne, Lt, Le, Gt, Ge:
+		case Eq, Ne, Lt, Le, Gt, Ge, Has:
 		default:
 			return "", "", nil, bad("filter on %q: unknown op %q", f.Column, string(f.Op))
 		}
@@ -145,7 +150,12 @@ func Build(q Query, relation string, columns []string) (rows, count string, args
 			return "", "", nil, bad("filter on %q: nil value", f.Column)
 		}
 		args = append(args, f.Value)
-		where = append(where, id+" "+string(f.Op)+" $"+strconv.Itoa(len(args)))
+		n := "$" + strconv.Itoa(len(args))
+		if f.Op == Has {
+			where = append(where, n+" = ANY("+id+")")
+			continue
+		}
+		where = append(where, id+" "+string(f.Op)+" "+n)
 	}
 	var order []string
 	for _, s := range q.Sort {
