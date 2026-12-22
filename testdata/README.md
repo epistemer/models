@@ -11,7 +11,7 @@ from zp.
 | [sqlc](sqlc/go.mod) | A nested module that pins sqlc v1.29.0 as a tool, so the root module doesn't depend on it | – |
 
 Each request is 2.1 MB, most of it `pg_catalog` and `information_schema`,
-and about 37 KB gzipped. The files are named `request.json` because
+and about 40 KB gzipped. The files are named `request.json` because
 `.gitignore` keeps every `codegen_request.json` out.
 
 ## Regenerating
@@ -29,7 +29,7 @@ give the same bytes too.
 
 ## What `shop` covers
 
-Checked on 2026-11-14 against sqlc's own Go output for the schema, which
+Checked on 2026-11-14 (the reports on 2026-12-22) against sqlc's own Go output for the schema, which
 the spike's generators matched constant for constant (19 of 19) and which
 passes `go vet` with them. With `table_prefix: shop_`:
 
@@ -61,6 +61,9 @@ Table rows give the label's key, variable, path or text, as named.
 | A column of every kind, nullable and not, arrays of text and integers (A12), and six no kind takes | `shop_kinds_view`, with `timestamptz` and `interval` since A5 | `ShopKindsViewColumns`; `gentest/shopptr` reads it through sqlc's pointers and overrides |
 | Arrays that a view works out, of integers, text and an enum (A12) | `shop_customer_list_view` | `ShopCustomerListViewColumns`, with kind `Many` |
 | A table whose name ends in `_view` | `shop_page_view` | method `ListShopPageView` |
+| A report (A10) of every kind, with a cast sum that can be null, `count(*)`, a column with the prefix and one sqlc gives no type | query `KindsReport` | `KindsReportColumns`, without `latest (anyarray)`; key `table.kinds_report.KindsReport_Paid` for `shop_paid` |
+| A report of exactly a view's columns | query `OrderSummaryReport` | its rows are `ShopOrderSummary` |
+| A query named like a report that returns one row | query `LatestReport`, `:one` | nothing |
 
 The refusals (another schema, two requests, duplicates, an empty name after
 the prefix, a Go name starting with `L10n`, an enum name outside ASCII) are

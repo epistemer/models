@@ -53,10 +53,10 @@ type Value struct {
 	Many []Value             // Many: the values that aren't null, in the array's order; a null array is Null
 }
 
-// Column is one column of a relation whose rows are R.
+// Column is one column of rows R: a relation's, or a program's own ([Of]).
 type Column[R any] struct {
-	Name    string                // its SQL name
-	Label   i18n.TKer             // table.<relation>.<Field>, the label models generates
+	Name    string                // its SQL name, or its label's key from Of
+	Label   i18n.TKer             // table.<relation>.<Field>, the label models generates, or Of's
 	Kind    Kind                  //
 	Elem    Kind                  // of a Many column, each value's kind: Text, Integer or Enum
 	Options []option.SelectOption // an enum's, in schema order, or an array of an enum's

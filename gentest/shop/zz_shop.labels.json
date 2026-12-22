@@ -492,6 +492,132 @@
       "path": "table.shop_customer_list_view.statuses",
       "text": "Statuses",
       "var": "L10nCustomerListView_Statuses"
+    },
+    {
+      "key": "table.kinds_report",
+      "path": "table.kinds_report",
+      "text": "Kinds Report",
+      "var": "L10nKindsReport"
+    },
+    {
+      "key": "table.kinds_report.KindsReport_Day",
+      "path": "table.kinds_report.day",
+      "text": "Day",
+      "var": "L10nKindsReport_Day"
+    },
+    {
+      "key": "table.kinds_report.KindsReport_Name",
+      "path": "table.kinds_report.name",
+      "text": "Name",
+      "var": "L10nKindsReport_Name"
+    },
+    {
+      "key": "table.kinds_report.KindsReport_Note",
+      "path": "table.kinds_report.note",
+      "text": "Note",
+      "var": "L10nKindsReport_Note"
+    },
+    {
+      "key": "table.kinds_report.KindsReport_Ref",
+      "path": "table.kinds_report.ref",
+      "text": "Ref",
+      "var": "L10nKindsReport_Ref"
+    },
+    {
+      "key": "table.kinds_report.KindsReport_State",
+      "path": "table.kinds_report.state",
+      "text": "State",
+      "var": "L10nKindsReport_State"
+    },
+    {
+      "key": "table.kinds_report.KindsReport_Price",
+      "path": "table.kinds_report.price",
+      "text": "Price",
+      "var": "L10nKindsReport_Price"
+    },
+    {
+      "key": "table.kinds_report.KindsReport_Active",
+      "path": "table.kinds_report.active",
+      "text": "Active",
+      "var": "L10nKindsReport_Active"
+    },
+    {
+      "key": "table.kinds_report.KindsReport_At",
+      "path": "table.kinds_report.at",
+      "text": "At",
+      "var": "L10nKindsReport_At"
+    },
+    {
+      "key": "table.kinds_report.KindsReport_Seen",
+      "path": "table.kinds_report.seen",
+      "text": "Seen",
+      "var": "L10nKindsReport_Seen"
+    },
+    {
+      "key": "table.kinds_report.KindsReport_Lines",
+      "path": "table.kinds_report.lines",
+      "text": "Lines",
+      "var": "L10nKindsReport_Lines"
+    },
+    {
+      "key": "table.kinds_report.KindsReport_Units",
+      "path": "table.kinds_report.units",
+      "text": "Units",
+      "var": "L10nKindsReport_Units"
+    },
+    {
+      "key": "table.kinds_report.KindsReport_Ids",
+      "path": "table.kinds_report.ids",
+      "text": "Ids",
+      "var": "L10nKindsReport_Ids"
+    },
+    {
+      "key": "table.kinds_report.KindsReport_Total",
+      "path": "table.kinds_report.total",
+      "text": "Total",
+      "var": "L10nKindsReport_Total"
+    },
+    {
+      "key": "table.kinds_report.KindsReport_Paid",
+      "path": "table.kinds_report.shop_paid",
+      "text": "Paid",
+      "var": "L10nKindsReport_Paid"
+    },
+    {
+      "key": "table.kinds_report.KindsReport_Score",
+      "path": "table.kinds_report.score",
+      "text": "Score",
+      "var": "L10nKindsReport_Score"
+    },
+    {
+      "key": "table.kinds_report.KindsReport_Latest",
+      "path": "table.kinds_report.latest",
+      "text": "Latest",
+      "var": "L10nKindsReport_Latest"
+    },
+    {
+      "key": "table.order_summary_report",
+      "path": "table.order_summary_report",
+      "text": "Order Summary Report",
+      "var": "L10nOrderSummaryReport"
+    },
+    {
+      "key": "table.order_summary_report.OrderSummaryReport_Id",
+      "path": "table.order_summary_report.id",
+      "text": "Id",
+      "var": "L10nOrderSummaryReport_Id"
+    },
+    {
+      "key": "table.order_summary_report.OrderSummaryReport_Status",
+      "path": "table.order_summary_report.status",
+      "text": "Status",
+      "var": "L10nOrderSummaryReport_Status"
+    },
+    {
+      "key": "table.order_summary_report.OrderSummaryReport_Lines",
+      "path": "table.order_summary_report.lines",
+      "text": "Lines",
+      "var": "L10nOrderSummaryReport_Lines"
     }
   ],
   "package": {

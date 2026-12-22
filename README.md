@@ -5,6 +5,7 @@ generates. sqlc writes the Go models; models adds a translatable label for
 every enum value, table, view and column; `Label()`, `Value()`, text
 methods and an option list for every enum type; a paged, searchable
 listing method and a column set for every view whose name ends in `_view`;
+a column set for every report, a `:many` query whose name ends in `Report`;
 and `RegisterTypes` for pgx. It is four trivial generators run by
 [genx](https://github.com/epistemer/genx), plus three small runtime
 packages, `listing`, `option` and `column`, whose interfaces neozp's table
@@ -27,6 +28,12 @@ rows, total, err := q.ListShopOrderListView(ctx, listing.Query{  // a page of a 
 	Sort:    []listing.Sort{{Column: "placed_at", Desc: true}, {Column: "id"}},
 	Limit:   20,
 })
+
+// import "github.com/epistemer/models/column"
+rows, err := q.OrdersReport(ctx, params)           // a report: your own :many query
+c := models.OrdersReportColumns                    // its columns: name, label, kind, getter
+c.Paid.Label.T(ctx)                                // "Paid", or its translation
+c.Paid.Get(rows[0])                                // column.Value{Int: 1}
 ```
 
 ## Quickstart: an app on sqlc
@@ -95,7 +102,7 @@ use:
 
 `views` and `pgx` need sqlc's `sql_package: "pgx/v5"` (`pgx` needs v5.7.0
 or later); leave `views` out of the list if the app has no view whose name
-ends in `_view`, and both if it uses another driver.
+ends in `_view` and no report, and both if it uses another driver.
 
 **sqlc's Go options.** Column sets read whatever Go type sqlc gives a
 field: pgtype's with its defaults, `*T` with
@@ -132,6 +139,16 @@ text, integers or an enum. `listing.Has` keeps the rows whose array holds a
 value: `{Column: c.Statuses.Name, Op: listing.Has, Value: models.OrderStatusPaid}`
 for the customers with a paid order. Cast an aggregate, or sqlc can't tell
 its type: `ARRAY(SELECT o.status FROM …)::order_status[] AS statuses`.
+
+**Reports.** A `:many` query whose name ends in `Report` gets
+`<Query>Columns`, the column set a view gets, with labels for its title and
+columns. You run the query yourself. It needs two columns or more, each with a
+name of its own (`AS`), and no `sqlc.embed`; the run stops and says so
+otherwise. Cast what the query computes, `sum(fee)::numeric` or
+`max(placed_at)::timestamptz`: without a `database:` in its config, sqlc
+types a `sum` as `bigint` and gives `max` no type, which leaves the column
+out. With `numeric` overridden to `decimal.Decimal`, also
+`coalesce(sum(fee), 0)::numeric`, since sqlc takes a cast for NOT NULL.
 
 **Interfaces for tables and forms.** models owns what a table or form
 package needs from the models, so those packages depend on models and not
@@ -177,7 +194,7 @@ go mod tidy
 genx runs sqlc, then models' `labels`, `enums`, `views` and `pgx`, then
 i18n's `labels`, and writes `models/zz_models.labels.json`,
 `models/zz_models_enums.go`, `models/zz_models_views.go` (when a view's name
-ends in `_view`), `models/zz_models_pgx.go` and `models/zz_models_i18n.go`. Commit them with `codegen_request.json` and
+ends in `_view`, or a `:many` query's in `Report`), `models/zz_models_pgx.go` and `models/zz_models_i18n.go`. Commit them with `codegen_request.json` and
 `genx.lock`. To regenerate from `go generate`, put
 `//go:generate go tool genx` in a file of any package genx doesn't write
 into, and not in the `//go:build genx` file, which `go generate` skips.
@@ -253,6 +270,7 @@ Copy `counter.Schema` into a migration of the app's own.
 | table `shop_order` | `table.shop_order` | `L10nOrder` | `table.shop_order` |
 | its column `customer_id` | `table.shop_order.Order_CustomerId` | `L10nOrder_CustomerId` | `table.shop_order.customer_id` |
 | view `shop_order_list_view` | `table.shop_order_list_view` | `L10nOrderListView`; method `ListShopOrderListView` | `table.shop_order_list_view` |
+| query `OrdersReport`, `:many` | `table.orders_report` | `L10nOrdersReport`; set `OrdersReportColumns` | `table.orders_report` |
 
 The English text is the SQL comment, else the name made readable; an enum
 value's is the value made readable (`in_review` → "In Review"). Keys are
@@ -266,7 +284,7 @@ refusal and limit.
 | Document | Answers |
 |----------|---------|
 | [docs/interface.md](docs/interface.md) | The contract: what an app writes and gets back (locked) |
-| [docs/adr/](docs/adr/) | Why: the design (0001), the zp spike (0002), the test module (0003), zp on models (0004), listings of views (0005), UI interfaces (0006), column sets (0007, 0008) |
+| [docs/adr/](docs/adr/) | Why: the design (0001), the zp spike (0002), the test module (0003), zp on models (0004), listings of views (0005), UI interfaces (0006), column sets (0007, 0008), reports (0011) |
 | [docs/roadmap.md](docs/roadmap.md) | The plan, with a done-when for each item |
 | [docs/status.md](docs/status.md) | The log of working sessions |
 | [CHANGELOG.md](CHANGELOG.md) | Releases |

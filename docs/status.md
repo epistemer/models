@@ -13,6 +13,17 @@ taken for you, what's next, and what's waiting on you.
 - **Decided for you:** N1 to N6 in interface §11, A12. It waits for your look
   before a release. One thing breaks: `column.Value` no longer compares with
   `==`.
+- **Fixed in review, before it merged:** an array of `pg_catalog."char"` in a
+  view got a column, and the models package panicked when it was initialized; a
+  nil pointer among options was a value that panics when it is used; `Field`
+  took the kind Many for a `driver.Valuer` and failed on a row. How they got
+  in: the types sqlc has no Go type for were a list of those met so far, and
+  each nil was looked for at one level only. Why nothing caught them: the
+  fixture writes its types without a schema, and the tests had no such nil. The
+  generator now lists what sqlc does read, and `TestArrays` has each way sqlc
+  writes an array's type.
+- **Not a fault, kept:** an array of 0 dimensions stays out of the set. sqlc
+  writes them for columns of PostgreSQL's own catalog, whose field is no slice.
 - **Next:** ui's filter on such a column (its A24), then the root module's
   next minor release with A11.
 
@@ -22,7 +33,71 @@ taken for you, what's next, and what's waiting on you.
   pages found it: 9 tables, each with its columns written out.
 - **Decided for you:** O1 to O5 in interface §11, A11. It waits for your look
   before a release.
+- **Fixed in review, before it merged:** a nil function was found only when a
+  row was read; a named string or integer with a `Value` method was read
+  through it, so its column could fail or be null on some rows; a `uint64` past
+  int64 turned negative (`uint` and `uint64` are now refused where the column is
+  declared); a zero time in a zone kept its zone beside `Null`. How they got in:
+  `Of` reused `Field`, which reads what a database wrote. Why nothing caught
+  them: its tests had one plain type of each kind. Each has a test now.
 - **Next:** your look, then the root module's next minor release.
+
+## 2026-12-22: no Arabic written in the repository
+
+- **Asked by you:** no Arabic letter in the code, and the English written
+  beside one goes with it (2026-12-22).
+- **Landed:** the translations test of the generated labels makes a translation from the
+  label's own text (`translated`), and finds the keys through the labels
+  instead of writing their names again.
+- **How it got in:** the test wrote a second language by hand, and nothing
+  looked for it. neozp's `tools/agents/check` now does.
+- No change to the exported API.
+
+## 2026-12-22: A10, column sets for reports (M12.1)
+
+- **Asked by you:** approved on 2026-12-22, additive. A `:many` query whose
+  name ends in `Report` gets `<Query>Columns`, as a view gets `<Type>Columns`
+  ([ADR 0011](adr/0011-column-sets-for-reports.md), interface §11, A10).
+- **Landed (on a branch, not reviewed yet):** the `views` generator writes the
+  sets, `labels` writes their labels as if each report were a view named after
+  its query. The code that decides a column's kind is shared. The golden files
+  passed unchanged before the fixtures gained a report, and a test keeps it
+  so. The shop fixture has two reports; their getters run on PostgreSQL's
+  rows, with sqlc's defaults and with pointers and overrides. The example has
+  `OrdersReport`.
+- **Decided** for you, overturnable: `views` refuses a report it can't match
+  and `labels` only leaves it out; the query's comment isn't the title; a
+  report whose row type only sqlc's options decide is refused.
+- **For you to know:** an upgrade can stop a run that worked, when an app has a
+  `:many …Report` query that can't be matched. One rename ends it.
+- **sqlc's types:** without a `database:` in its config, sqlc v1.29.0 types
+  every `sum` as `bigint` NOT NULL, and gives `max` no type. So
+  `sum(int8)` isn't `numeric` in a report unless it is cast. The docs say to
+  cast.
+- **Two bugs found and fixed**, both in code that didn't compile:
+  - A query named `Any` hid the `any` in every getter. It got in with A5
+    (v0.5.0), which put `any` in the views file and didn't add it to the names
+    a query may not hide. Nothing caught it, because the list is kept by hand
+    and its tests hold the same names. The new test covers `Any`; whoever adds a
+    predeclared name to a template adds it to the list and the test.
+  - An enum's constant could have the name of a view's column set. A4 checked
+    queries, relations and enum types, not constants. One function now checks
+    all four, for views and reports, with a test for each.
+- **Fixed in review, before it merged:** a set could still take the name of an
+  enum's `Null` type or of a query's constant (`feesReport` beside
+  `FeesReportColumns`), and the code didn't compile; a request with an empty
+  `original_name`, or an enum typed with its schema, had its report refused; and
+  a name with a digit first or a hyphen passed, though sqlc itself takes
+  neither. How it got in: the list of sqlc's Go names was written from the
+  types an app uses, not from everything sqlc declares. Why nothing caught it:
+  every fixture's names begin with a capital, and the requests are those one
+  version of sqlc wrote. Each case has a test that fails without its fix.
+- **One bug found and not fixed:** a `"char"` column (PostgreSQL's one-byte
+  type) in a `_view` relation panics when the models package is initialized,
+  since A5: models reads it as Text and sqlc gives it `interface{}`. Leaving it
+  out of the set would break an app that overrides the type, and models can't
+  see overrides. It is in interface §7.
+- **Next:** a cross-model review (M12.2), then a tag for the root module.
 
 ## 2026-12-16: project skills for Claude and Gemini (docs and CI only)
 

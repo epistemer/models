@@ -3,7 +3,7 @@
 // declared by i18n. It prints the labels in the source language and, with a
 // database in DATABASE_URL, migrates it, seeds a demo shop once (models'
 // migrate) and prints a page of paid orders, and the customers who have one,
-// through listings.
+// through listings and a report of orders per day through its column set.
 package main
 
 //go:generate go tool genx
@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/epistemer/models/column"
 	"github.com/epistemer/models/examples/shop/db"
 	"github.com/epistemer/models/examples/shop/models"
 	"github.com/epistemer/models/listing"
@@ -40,8 +41,8 @@ func main() {
 	}
 }
 
-// run migrates the database, seeds a demo shop once, and lists its paid
-// orders and who has one.
+// run migrates the database, seeds a demo shop once, lists its paid orders
+// and who has one, and reports its orders per day.
 func run(ctx context.Context, url string) error {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -76,7 +77,7 @@ func run(ctx context.Context, url string) error {
 	for _, c := range customers {
 		fmt.Printf("  %d %s\n", c.ID, c.FullName)
 	}
-	return nil
+	return reportOrders(ctx, pool)
 }
 
 // demo is the example's seed: a customer and three orders. It runs once
@@ -123,4 +124,24 @@ func customersWith(ctx context.Context, q models.Listings, status models.OrderSt
 		Sort:    []listing.Sort{{Column: c.ID.Name}},
 		Limit:   20,
 	})
+}
+
+// reportOrders prints the orders of November 2026 per day. The query is the
+// app's own; its columns, their labels and how each is read are generated.
+func reportOrders(ctx context.Context, pool *pgxpool.Pool) error {
+	since := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	rows, err := models.New(pool).OrdersReport(ctx, models.OrdersReportParams{Since: since, Until: since.AddDate(0, 1, 0)})
+	if err != nil {
+		return err
+	}
+	fmt.Println(models.L10nOrdersReport.T(ctx))
+	c := models.OrdersReportColumns
+	for _, r := range rows {
+		fmt.Printf("  %s", c.Day.Get(r).Time.Format(time.DateOnly))
+		for _, col := range []column.Column[models.OrdersReportRow]{c.Orders, c.Paid} {
+			fmt.Printf(", %s: %d", col.Label.T(ctx), col.Get(r).Int)
+		}
+		fmt.Println()
+	}
+	return nil
 }

@@ -138,6 +138,30 @@
       "path": "table.shop_customer_list_view.statuses",
       "text": "Statuses",
       "var": "L10nCustomerListView_Statuses"
+    },
+    {
+      "key": "table.orders_report",
+      "path": "table.orders_report",
+      "text": "Orders Report",
+      "var": "L10nOrdersReport"
+    },
+    {
+      "key": "table.orders_report.OrdersReport_Day",
+      "path": "table.orders_report.day",
+      "text": "Day",
+      "var": "L10nOrdersReport_Day"
+    },
+    {
+      "key": "table.orders_report.OrdersReport_Orders",
+      "path": "table.orders_report.orders",
+      "text": "Orders",
+      "var": "L10nOrdersReport_Orders"
+    },
+    {
+      "key": "table.orders_report.OrdersReport_Paid",
+      "path": "table.orders_report.paid",
+      "text": "Paid",
+      "var": "L10nOrdersReport_Paid"
     }
   ],
   "package": {

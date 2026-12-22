@@ -99,6 +99,43 @@ defs: |
       | .out += [{value: $e.value, const: ("\($enum)_\($v)" | struct_name)}])
     | .out;
 
+  # singular: sqlc's singular of a table's name (jinzhu/inflection v1.0.0
+  # behind sqlc's own exceptions), for ASCII names. Its rules are in the
+  # order it tries them: a pattern, and what follows its first group once
+  # the match is replaced. Each is tried in upper case, as written, and then
+  # in any case.
+  def singular_rules: [["(database)s$", ""], ["(quiz)zes$", ""],
+    ["(matr)ices$", "ix"], ["(vert|ind)ices$", "ex"], ["^(ox)en", ""],
+    ["(alias|status)(es)?$", ""], ["(octop|vir)(us|i)$", "us"],
+    ["^(a)x[ie]s$", "xis"], ["(cris|test)(is|es)$", "is"], ["(shoe)s$", ""],
+    ["(o)es$", ""], ["(bus)(es)?$", ""], ["^(m|l)ice$", "ouse"],
+    ["(x|ch|ss|sh)es$", ""], ["(m)ovies$", "ovie"], ["(c)ookies$", "ookie"],
+    ["(s)eries$", "eries"], ["([^aeiouy]|qu)ies$", "y"], ["([lr])ves$", "f"],
+    ["(tive)s$", ""], ["(hive)s$", ""], ["([^f])ves$", "fe"],
+    ["(^analy)(sis|ses)$", "sis"],
+    ["((a)naly|(b)a|(d)iagno|(p)arenthe|(p)rogno|(s)ynop|(t)he)(sis|ses)$", "sis"],
+    ["([ti])a$", "um"], ["(n)ews$", "ews"], ["(ss)$", ""], ["()s$", ""]];
+
+  def singular:
+    def swap($re; $flags; $tail):
+      match($re; $flags) as $m
+      | .[:$m.offset] + ($m.captures[0].string // "") + $tail + .[($m.offset + $m.length):];
+    ascii_downcase as $l
+    | if $l | IN("campus", "meta", "equipment", "information", "rice", "money",
+                 "species", "series", "fish", "sheep", "jeans", "police") then .
+      elif $l == "calories" then "calorie"
+      elif $l == "waves" then "wave"
+      elif $l == "metadata" then $l
+      else first(
+        ((["people", "person"], ["men", "man"], ["children", "child"],
+          ["sexes", "sex"], ["moves", "move"], ["mombies", "mombie"]
+          | map(ascii_upcase), map((.[0:1] | ascii_upcase) + .[1:]), .) as [$many, $one]
+         | select(endswith($many)) | .[:(length - ($many | length))] + $one),
+        (singular_rules[] as [$re, $tail]
+          | swap($re | ascii_upcase; ""; $tail | ascii_upcase),
+             swap($re; ""; $tail), swap($re; "i"; $tail)),
+        .) end;
+
   # English text (§5.3): the trimmed comment, else the readable name.
   def text($name):
     ((.comment // "") | gsub("^[\\t\\n\\v\\f\\r\\x{85}\\p{Z}]+|[\\t\\n\\v\\f\\r\\x{85}\\p{Z}]+$"; "")) as $c
@@ -106,8 +143,9 @@ defs: |
 
   # --- The model of one request, with every check of §6 --------------------
 
+  def go_name_part_ok: test("^[\\p{L}\\p{Nd}]+$");
   def go_name_part($what):
-    if test("^[\\p{L}\\p{Nd}]+$") then .
+    if go_name_part_ok then .
     else error("models: \($what) gives \(tojson), which isn't a Go identifier") end;
 
   # sqlc_start: the start of sqlc's StructName for any name. Unlike
@@ -130,8 +168,197 @@ defs: |
     | if $d == null then .
       else error("models: \($d[0].src) and \($d[1].src) both give the \($name) \($d[0][$field] | tojson)") end;
 
-  # model($p): {enums: [{type, constants}], labels: [...]} for the request
-  # that is the input, or an error.
+  # view_type: sqlc's type for a relation whose name ends in _view. sqlc
+  # makes names singular, and of its rules only ^(ox)en ignores the end of
+  # the name (oxen_view is OxView).
+  def view_type: sub("^(?<a>ox)en"; "\(.a)"; "i") | struct_name;
+
+  # sql_type: a column's SQL type name, without pg_catalog's qualification.
+  def sql_type($ds): ((.type.name // "") | sub("^(pg_catalog|\($ds))\\."; ""));
+
+  # dims: how many [] sqlc v1.29.0 writes in a column's Go type. An array can
+  # have none: a column of PostgreSQL's own tables, such as pg_constraint's
+  # conkey, whose type is _int2 and whose Go type is interface{}.
+  def dims: if (.is_array // false) then (.array_dims // 1) else 0 end;
+
+  # text_array: whether sqlc v1.29.0 gives an array's values a Go type of text.
+  # It doesn't for "char", an unsized bpchar, or text with its schema written.
+  def text_array: ((.type.schema // "") | if . == "" then . else . + "." end) + (.type.name // "")
+    | IN("text", "pg_catalog.varchar", "pg_catalog.bpchar", "citext", "name");
+
+  # column_how: a column's kind (§4.6, A4), from its SQL type; null for a
+  # type no kind takes, which the set leaves out. Every getter but an
+  # enum's is column.Field, which reads whatever Go type sqlc gives the
+  # field (A5); an enum's reads sqlc's <Type> or Null<Type>, which sqlc
+  # keeps with emit_pointers_for_null_types. An array of text, integers or an
+  # enum is Many, read by column.Each (A12), if it has one dimension and sqlc
+  # gives its values a Go type; any other array is left out. $enums: the schema's enum names.
+  def column_how($f; $ds; $enums):
+    (.not_null // false) as $nn
+    | sql_type($ds) as $t
+    | if (.is_array // false) then
+        text_array as $text
+        | (if dims == 1 then del(.is_array) | column_how($f; $ds; $enums) else null end) as $elem
+        | if ($elem.kind // "") | IN("Integer", "Enum") or (. == "Text" and $text)
+          then {kind: "Many", elem: $elem.kind, enum: $elem.enum} else null end
+      elif $t | IN("text", "varchar", "bpchar", "char", "citext", "name", "uuid") then {kind: "Text"}
+      elif $t | IN("int2", "smallint", "smallserial", "serial2", "int4", "integer", "int",
+                   "serial", "serial4", "int8", "bigint", "bigserial", "serial8") then {kind: "Integer"}
+      elif $t | IN("float4", "real", "float8", "double precision", "numeric", "decimal") then {kind: "Number"}
+      elif $t | IN("bool", "boolean") then {kind: "Bool"}
+      elif $t == "date" then {kind: "Date"}
+      elif $t | IN("timestamp", "timestamptz") then {kind: "Time"}
+      elif $t | IN($enums[]) then
+        ($t | struct_name) as $E
+        | if $nn then {kind: "Enum", check: false, value: "Enum: r.\($f)", enum: $E}
+          else {kind: "Enum", check: true, value: "Enum: r.\($f).\($E)", enum: $E} end
+      else null end;
+
+  # column_set: the set a view or a report gets, from its columns: those a
+  # kind takes, and those left out, named with their types. $T: its <T> (§5.2).
+  def column_set($p; $T; $ds; $enums):
+    [.columns[]
+     | . as $c
+     | ($c.name | struct_name) as $f
+     | column_how($f; $ds; $enums) as $how
+     | if $how == null then {name: $c.name, field: $f, left: (($c | sql_type($ds)) + ([range($c | dims) | "[]"] | add // ""))}
+       else {name: $c.name, field: $f,
+             label: "L10n\($T)_\($c.name | strip($p.prefix) | zp_pascal)",
+             kind: $how.kind, elem: ($how.elem // ""), check: ($how.check // false),
+             value: ($how.value // ""), enum: ($how.enum // "")}
+       end] as $set
+    | {colset: [$set[] | select(.left == null)],
+       left: [$set[] | select(.left != null) | "\(.name) (\(.left))"]};
+
+  # set_taken: whether a column set's name is already a Go name of sqlc's:
+  # a query's or its constant's, a relation's, an enum's, its Null type's or
+  # one of its constants. The input is the default schema.
+  def set_taken($set; $queries):
+    IN($set; $queries[] | ., (.[0:1] | ascii_downcase) + .[1:])
+    or IN($set; .tables[]?.rel.name | view_type)
+    or IN($set; .enums[]? | .name as $e | ($e | struct_name | ., "Null" + .), (constants($e)[] | .const));
+
+  # --- Reports (§4.3, A10): :many queries whose name ends in Report --------
+
+  # report_relation: the name a report has as a relation, its query's in
+  # snake case (§5.1): RevenueReport is revenue_report.
+  def report_relation:
+    gsub("(?<a>[a-z0-9])(?<b>[A-Z])"; "\(.a)_\(.b)")
+    | gsub("(?<a>[A-Z])(?<b>[A-Z][a-z])"; "\(.a)_\(.b)")
+    | ascii_downcase;
+
+  # row_type: the Go type sqlc v1.29.0 gives a row of the query that is the
+  # input, or null when only sqlc's Go options decide. It is <Query>Row,
+  # unless the columns are exactly one table's (its names, in its order,
+  # with its Go types): then it is the table's own struct. A Go type follows
+  # from the SQL type, whether it can be null, and the options. For the types
+  # below it always differs when only one of the two can be null; for the
+  # others (numeric, date, uuid, ...) it does with some options.
+  def row_type($s):
+    def sql: ((.type.schema // "") as $n | (if $n != "" then $n + "." else "" end) + (.type.name // ""));
+    def nn: (.not_null // false) or (.is_array // false);
+    def dims: if (.is_array // false) then (.array_dims // 0) else -1 end;
+    def null_differs: sql_type($s.name)
+      | IN("text", "varchar", "bpchar", "citext", "name",
+           "int2", "smallint", "smallserial", "serial2", "int4", "integer", "int",
+           "serial", "serial4", "int8", "bigint", "bigserial", "serial8",
+           "float4", "real", "float8", "double precision", "bool", "boolean",
+           $s.enums[]?.name);
+    .columns as $cols
+    | "\(.name)Row" as $row
+    | ($cols[0].table.name // "") as $t
+    | ([$s.tables[]? | select(.rel.name == $t)][0]) as $table
+    | if $t == "" or $table == null
+         or any($cols[]; .table.name != $t or ((.table.schema // "") | IN("", $s.name) | not))
+         or [$cols[] | .name | struct_name] != [$table.columns[]? | .name | struct_name]
+      then $row
+      else
+        [range($cols | length) as $i | {q: $cols[$i], t: $table.columns[$i]}] as $pairs
+        | if any($pairs[]; (.q | dims) != (.t | dims)
+                 or ((.q | sql) == (.t | sql) and (.q | nn) != (.t | nn) and (.q | null_differs)))
+          then $row
+          elif all($pairs[]; (.q | sql) == (.t | sql) and (.q | nn) == (.t | nn)
+                   and (.q | [.original_name, .name] | map(select((. // "") != ""))[0]) == .t.name)
+               and ($t | test("[^\\x20-\\x7E]") | not)
+          then ($t | singular | struct_name)
+          else null end
+      end;
+
+  # report: {name, type, set, labels} and the column set of the query that is
+  # the input, or {name, problem}: why its columns can't be written, and what
+  # to do. $s: the default schema; $queries: every query's name; $enums:
+  # every enum's.
+  def report($p; $s; $engine; $queries; $enums):
+    . as $q
+    | .name as $n
+    | (.columns // []) as $cols
+    | ($n | report_relation) as $rel
+    | ($rel | strip($p.prefix) | zp_pascal) as $T
+    | "\($n)Columns" as $set
+    | def problem($why; $fix):
+        {name: $n, problem: "models: query \($n | tojson): \($why); \($fix), or give the query a name that doesn't end in \"Report\""};
+      def bad_name: test("[^\\x20-\\x7E]") or struct_name == "" or (strip($p.prefix) | zp_pascal | go_name_part_ok | not);
+      if $engine != "postgresql"
+      then problem("a report's columns need PostgreSQL, and the request's engine is \($engine | tojson)"; "leave views out of the generators")
+      elif ($n | test("^[A-Za-z_][A-Za-z0-9_]*$") | not)
+      then problem("a report's name has only ASCII letters, digits and _, and starts with no digit"; "rename it")
+      elif $T == ""
+      then problem("nothing is left of its name, \($rel | tojson) in snake case, after table_prefix"; "rename it")
+      elif any($cols[]; .embed_table != null)
+      then problem("its row has a struct from sqlc.embed, not a column"; "select that table's columns by name")
+      elif ($cols | length) == 0
+      then problem("it returns no columns"; "select some")
+      elif ($cols | length) == 1
+      then problem("it returns one column, so sqlc gives it a bare value and no row type"; "select a second column")
+      elif any($cols[]; (.name // "") == "")
+      then problem("its column \([$cols[] | (.name // "")] | index([""]) + 1) has no name"; "name it with AS")
+      elif any($cols[]; .name | bad_name)
+      then problem("its column \([$cols[].name | select(bad_name)][0] | tojson) gives no Go identifier"; "name it with AS, in letters, digits and _")
+      else
+        ([$cols | group_by(.name | struct_name)[] | select(length > 1)][0]) as $d
+        | if $d != null
+          then problem("its columns \($d[0].name | tojson) and \($d[1].name | tojson) both give the field \($d[0].name | struct_name | tojson)"; "name them apart with AS")
+          elif ($s | set_taken($set; $queries))
+          then problem("its column set \($set | tojson) is already a query's, a relation's or an enum's Go name"; "rename one")
+          else row_type($s) as $type
+          | if $type == null
+            then problem("whether sqlc returns table \($cols[0].table.name | tojson)'s struct or \("\($n)Row" | tojson) depends on its Go options, which models can't see"; "add a column or rename one with AS")
+            else
+              {name: $n, type: $type, set: $set, problem: null,
+               labels: [{report: $n, src: "query \($n | tojson)", key: "table.\($rel)", path: "table.\($rel)",
+                         text: ($rel | strip($p.prefix) | readable), var: "L10n\($T)"},
+                        ($cols[] | .name as $col | ($col | strip($p.prefix)) as $c
+                         | {report: $n, src: "query \($n | tojson) column \($col | tojson)",
+                            key: "table.\($rel).\($T)_\($c | zp_pascal)", path: "table.\($rel).\($col)",
+                            text: ($c | readable), var: "L10n\($T)_\($c | zp_pascal)"})]}
+              + ($q | column_set($p; $T; $s.name; $enums))
+            end
+          end
+      end;
+
+  # reports: every report of the request that is the input, in its order. A
+  # problem is only recorded here: labels leaves such a report out, since an
+  # app may not use views, and views stops the run on it (§6). $labels: the
+  # labels of the default schema, which a report can't share a key, a path or
+  # a variable with.
+  def reports($p; $s; $labels):
+    (.settings.engine // "") as $engine
+    | [.queries[]? | .name] as $queries
+    | [$s.enums[]?.name] as $enums
+    | [.queries[]? | select(.cmd == ":many" and (.name | endswith("Report")))
+       | report($p; $s; $engine; $queries; $enums)] as $all
+    | if ($all | length) == 0 then []
+      else
+        ($labels + [$all[].labels[]?]) as $every
+        | [(["key", "key"], ["path", "path"], ["var", "variable"]) as [$f, $what]
+           | $every | group_by(.[$f])[] | select(length > 1)
+           | {of: [.[].report], problem: "models: \(.[0].src) and \(.[1].src) both give the \($what) \(.[0][$f] | tojson); rename one, or give the query a name that doesn't end in \"Report\""}] as $clashes
+        | [$all[] | .name as $n
+           | .problem //= ([$clashes[] | select(.of | index([$n])) | .problem][0])]
+      end;
+
+  # model($p): {enums: [{type, constants}], labels: [...], reports: [...]} for
+  # the request that is the input, or an error.
   def model($p):
     .catalog as $c
     | $c.default_schema as $ds
@@ -184,50 +411,16 @@ defs: |
                 key: "table.\($t).\($T)_\(.C)", path: "table.\($t).\(.name)",
                 text: .text, var: "L10n\($T)_\(.C)"})]) as $labels
     | ($labels | unique("key"; "key") | unique("path"; "path") | unique("var"; "variable")) as $_
-    | {schema: $ds, enums: [$enums[] | {name, type, constants}], labels: [$labels[] | del(.src)]};
-
-  # view_type: sqlc's type for a relation whose name ends in _view. sqlc
-  # makes names singular, and of its rules only ^(ox)en ignores the end of
-  # the name (oxen_view is OxView).
-  def view_type: sub("^(?<a>ox)en"; "\(.a)"; "i") | struct_name;
+    | reports($p; $s; $labels) as $reports
+    | {schema: $ds, enums: [$enums[] | {name, type, constants}],
+       labels: [$labels[], ($reports[] | select(.problem == null) | .labels[]) | del(.src, .report)],
+       reports: $reports};
 
   # The names a views file uses that a query's constant could hide: the
   # package it imports and the predeclared ones its methods use.
-  def views_names: ["listing", "column", "context", "append", "len", "nil", "int64", "string", "error"];
-
-  # sql_type: a column's SQL type name, without pg_catalog's qualification.
-  def sql_type($ds): ((.type.name // "") | sub("^(pg_catalog|\($ds))\\."; ""));
-
-  # column_how: a view column's kind (§4.6, A4), from its SQL type; null
-  # for a type no kind takes, which the set leaves out. Every getter but an
-  # enum's is column.Field, which reads whatever Go type sqlc gives the
-  # field (A5); an enum's reads sqlc's <Type> or Null<Type>, which sqlc
-  # keeps with emit_pointers_for_null_types. An array of text, integers or an
-  # enum is Many, read by column.Each (A12); an array of arrays, of uuid, of
-  # another type, or of "char" or a bare bpchar, whose values sqlc gives no Go
-  # type, is left out. $enums: the schema's enum names.
-  def no_go_type: .type.name == "char" or (.type.name == "bpchar" and .type.schema != "pg_catalog");
-  def column_how($f; $ds; $enums):
-    (.not_null // false) as $nn
-    | sql_type($ds) as $t
-    | if (.is_array // false) then
-        if (.array_dims // 1) != 1 or $t == "uuid" or no_go_type then null
-        else (del(.is_array) | column_how($f; $ds; $enums)) as $elem
-          | if ($elem.kind // "") | IN("Text", "Integer", "Enum")
-            then {kind: "Many", elem: $elem.kind, enum: $elem.enum} else null end
-        end
-      elif $t | IN("text", "varchar", "bpchar", "char", "citext", "name", "uuid") then {kind: "Text"}
-      elif $t | IN("int2", "smallint", "smallserial", "serial2", "int4", "integer", "int",
-                   "serial", "serial4", "int8", "bigint", "bigserial", "serial8") then {kind: "Integer"}
-      elif $t | IN("float4", "real", "float8", "double precision", "numeric", "decimal") then {kind: "Number"}
-      elif $t | IN("bool", "boolean") then {kind: "Bool"}
-      elif $t == "date" then {kind: "Date"}
-      elif $t | IN("timestamp", "timestamptz") then {kind: "Time"}
-      elif $t | IN($enums[]) then
-        ($t | struct_name) as $E
-        | if $nn then {kind: "Enum", check: false, value: "Enum: r.\($f)", enum: $E}
-          else {kind: "Enum", check: true, value: "Enum: r.\($f).\($E)", enum: $E} end
-      else null end;
+  # A file with no listing uses only report_names.
+  def views_names: ["listing", "column", "context", "append", "len", "nil", "int64", "string", "error", "any"];
+  def report_names: ["column", "any"];
 
   # listings: the relations views writes a method for (§4.3), with the
   # checks of §6 that are views' own, and each one's column set (§4.6).
@@ -244,11 +437,6 @@ defs: |
          else . end)
         | [.queries[]? | .name] as $queries
         | [$s.enums[]? | .name] as $enum_names
-        | ([$queries[] | {name: ., const: ((.[0:1] | ascii_downcase) + .[1:])}
-            | select(.const | IN(views_names[]))][0]) as $q
-        | if $q != null
-          then error("models: query \($q.name | tojson) gives sqlc the constant \($q.const | tojson), which hides a name the views file uses")
-          else . end
         | ([$s.enums[]? | select((.name | struct_name) == "Listings")][0]) as $e
         | if $e != null
           then error("models: enum \($e.name | tojson) gives sqlc the Go name \"Listings\", which views declares")
@@ -275,27 +463,39 @@ defs: |
            | if "List\($type)" | IN($queries[])
              then error("models: query \("List\($type)" | tojson) clashes with the listing method of view \($v | tojson)")
              else . end
-           | if "\($type)Columns" | IN($queries[]) or IN($s.tables[]?.rel.name | view_type) or IN($s.enums[]?.name | struct_name)
+           | if ($s | set_taken("\($type)Columns"; $queries))
              then error("models: view \($v | tojson): its column set \("\($type)Columns" | tojson) is already a query's, a relation's or an enum's Go name")
              else . end
            | ($v | strip($p.prefix) | zp_pascal) as $T
-           | [.columns[]
-              | . as $c
-              | ($c.name | struct_name) as $f
-              | column_how($f; $c0.default_schema; $enum_names) as $how
-              | if $how == null then {name: $c.name, field: $f, left: (($c | sql_type($c0.default_schema)) + (if ($c.is_array // false) then "[]" * ($c.array_dims // 1) else "" end))}
-                else {name: $c.name, field: $f,
-                      label: "L10n\($T)_\($c.name | strip($p.prefix) | zp_pascal)",
-                      kind: $how.kind, elem: ($how.elem // ""), check: ($how.check // false),
-                      value: ($how.value // ""), enum: ($how.enum // "")}
-                end] as $set
-           | {name: $v, type: $type, method: "List\($type)", columns: $cols,
-              colset: [$set[] | select(.left == null)],
-              left: [$set[] | select(.left != null) | "\(.name) (\(.left))"]}] as $views
+           | {name: $v, type: $type, method: "List\($type)", columns: $cols, set: "\($type)Columns"}
+             + column_set($p; $T; $c0.default_schema; $enum_names)] as $views
         | ([$views | group_by(.type)[] | select(length > 1)][0]) as $twin
         | if $twin != null
           then error("models: views \($twin[0].name | tojson) and \($twin[1].name | tojson) both give sqlc the Go type \($twin[0].type | tojson)")
           else $views end
+      end;
+
+  # views_file($m): what the views file declares, listings and reports, or
+  # nothing; with a report's problem and a query that hides a name the file
+  # uses refused. cast: a report left out an expression whose type sqlc
+  # didn't work out or spell as it reads it (any, anyarray, timestamp with
+  # time zone). The input is the request; $m is model($p).
+  def views_file($p; $m):
+    listings($p) as $views
+    | ([$m.reports[] | .problem | select(. != null)][0]) as $problem
+    | if $problem != null then error($problem) else . end
+    | if ($views | length) + ($m.reports | length) == 0 then empty
+      else
+        (if ($views | length) > 0 then views_names else report_names end) as $names
+        | ([.queries[]? | .name | {name: ., const: ((.[0:1] | ascii_downcase) + .[1:])}
+            | select(.const | IN($names[]))][0]) as $q
+        | if $q != null
+          then error("models: query \($q.name | tojson) gives sqlc the constant \($q.const | tojson), which hides a name the views file uses")
+          else . end
+        | {views: $views,
+           sets: [($views[] | . + {report: false}), ($m.reports[] | . + {report: true})
+                  | {set, type, name, report, colset, left,
+                     cast: (.report and any(.left[]; test("\\(any| time zone\\)")))}]}
       end;
 
   # The names an enums file uses that a query's constant could hide: the
@@ -344,7 +544,7 @@ defs: |
 
 generators:
   labels:
-    doc: a labels/v1 file for every enum value, table, view and column of sqlc's default schema
+    doc: a labels/v1 file for every enum value, table, view and column of sqlc's default schema, and every report
     needs: [sqlc.request/v1]
     emits: labels/v1
     units: |
@@ -369,15 +569,14 @@ generators:
     template: enums.go.tmpl
 
   views:
-    doc: a List<Type> method on sqlc's Queries and a <Type>Columns set for every relation whose name ends in _view (pgx/v5)
+    doc: a List<Type> method on sqlc's Queries and a <Type>Columns set for every relation whose name ends in _view (pgx/v5), and a <Query>Columns set for every :many query whose name ends in Report
     needs: [sqlc.request/v1]
     units: |
       params as $p
       | request
-      | model($p) as $_
-      | listings($p)
-      | select(length > 0)
-      | {package: $p.pkg, dir: $p.dir, views: .}
+      | model($p) as $m
+      | views_file($p; $m)
+      | {package: $p.pkg, dir: $p.dir, views, sets}
     out: '"\(.dir)/zz_\(.package)_views.go"'
     template: views.go.tmpl
 

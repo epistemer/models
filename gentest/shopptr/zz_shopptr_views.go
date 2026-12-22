@@ -523,3 +523,150 @@ var ShopCustomerListViewColumns = struct {
 		Get:     column.Each(column.Enum, func(r ShopCustomerListView) any { return r.Statuses }),
 	},
 }
+
+// KindsReportColumns are the KindsReport query's columns, for a table package (A10).
+// Left out, of a type no kind takes: latest (anyarray).
+// Cast an expression in the query (x::numeric) to give it a type.
+var KindsReportColumns = struct {
+	Day      column.Column[KindsReportRow]
+	Name     column.Column[KindsReportRow]
+	Note     column.Column[KindsReportRow]
+	Ref      column.Column[KindsReportRow]
+	State    column.Column[KindsReportRow]
+	Price    column.Column[KindsReportRow]
+	Active   column.Column[KindsReportRow]
+	At       column.Column[KindsReportRow]
+	Seen     column.Column[KindsReportRow]
+	Lines    column.Column[KindsReportRow]
+	Units    column.Column[KindsReportRow]
+	Ids      column.Column[KindsReportRow]
+	Total    column.Column[KindsReportRow]
+	ShopPaid column.Column[KindsReportRow]
+	Score    column.Column[KindsReportRow]
+}{
+	Day: column.Column[KindsReportRow]{
+		Name:  "day",
+		Label: L10nKindsReport_Day,
+		Kind:  column.Date,
+		Get:   column.Field(column.Date, func(r KindsReportRow) any { return r.Day }),
+	},
+	Name: column.Column[KindsReportRow]{
+		Name:  "name",
+		Label: L10nKindsReport_Name,
+		Kind:  column.Text,
+		Get:   column.Field(column.Text, func(r KindsReportRow) any { return r.Name }),
+	},
+	Note: column.Column[KindsReportRow]{
+		Name:  "note",
+		Label: L10nKindsReport_Note,
+		Kind:  column.Text,
+		Get:   column.Field(column.Text, func(r KindsReportRow) any { return r.Note }),
+	},
+	Ref: column.Column[KindsReportRow]{
+		Name:  "ref",
+		Label: L10nKindsReport_Ref,
+		Kind:  column.Text,
+		Get:   column.Field(column.Text, func(r KindsReportRow) any { return r.Ref }),
+	},
+	State: column.Column[KindsReportRow]{
+		Name:    "state",
+		Label:   L10nKindsReport_State,
+		Kind:    column.Enum,
+		Options: AllOrderStatusOptions(),
+		Get: func(r KindsReportRow) column.Value {
+			if !r.State.Valid {
+				return column.Value{Null: true}
+			}
+			return column.Value{Enum: r.State.OrderStatus}
+		},
+	},
+	Price: column.Column[KindsReportRow]{
+		Name:  "price",
+		Label: L10nKindsReport_Price,
+		Kind:  column.Number,
+		Get:   column.Field(column.Number, func(r KindsReportRow) any { return r.Price }),
+	},
+	Active: column.Column[KindsReportRow]{
+		Name:  "active",
+		Label: L10nKindsReport_Active,
+		Kind:  column.Bool,
+		Get:   column.Field(column.Bool, func(r KindsReportRow) any { return r.Active }),
+	},
+	At: column.Column[KindsReportRow]{
+		Name:  "at",
+		Label: L10nKindsReport_At,
+		Kind:  column.Time,
+		Get:   column.Field(column.Time, func(r KindsReportRow) any { return r.At }),
+	},
+	Seen: column.Column[KindsReportRow]{
+		Name:  "seen",
+		Label: L10nKindsReport_Seen,
+		Kind:  column.Time,
+		Get:   column.Field(column.Time, func(r KindsReportRow) any { return r.Seen }),
+	},
+	Lines: column.Column[KindsReportRow]{
+		Name:  "lines",
+		Label: L10nKindsReport_Lines,
+		Kind:  column.Integer,
+		Get:   column.Field(column.Integer, func(r KindsReportRow) any { return r.Lines }),
+	},
+	Units: column.Column[KindsReportRow]{
+		Name:  "units",
+		Label: L10nKindsReport_Units,
+		Kind:  column.Integer,
+		Get:   column.Field(column.Integer, func(r KindsReportRow) any { return r.Units }),
+	},
+	Ids: column.Column[KindsReportRow]{
+		Name:  "ids",
+		Label: L10nKindsReport_Ids,
+		Kind:  column.Number,
+		Get:   column.Field(column.Number, func(r KindsReportRow) any { return r.Ids }),
+	},
+	Total: column.Column[KindsReportRow]{
+		Name:  "total",
+		Label: L10nKindsReport_Total,
+		Kind:  column.Number,
+		Get:   column.Field(column.Number, func(r KindsReportRow) any { return r.Total }),
+	},
+	ShopPaid: column.Column[KindsReportRow]{
+		Name:  "shop_paid",
+		Label: L10nKindsReport_Paid,
+		Kind:  column.Number,
+		Get:   column.Field(column.Number, func(r KindsReportRow) any { return r.ShopPaid }),
+	},
+	Score: column.Column[KindsReportRow]{
+		Name:  "score",
+		Label: L10nKindsReport_Score,
+		Kind:  column.Number,
+		Get:   column.Field(column.Number, func(r KindsReportRow) any { return r.Score }),
+	},
+}
+
+// OrderSummaryReportColumns are the OrderSummaryReport query's columns, for a table package (A10).
+var OrderSummaryReportColumns = struct {
+	ID     column.Column[ShopOrderSummary]
+	Status column.Column[ShopOrderSummary]
+	Lines  column.Column[ShopOrderSummary]
+}{
+	ID: column.Column[ShopOrderSummary]{
+		Name:  "id",
+		Label: L10nOrderSummaryReport_Id,
+		Kind:  column.Integer,
+		Get:   column.Field(column.Integer, func(r ShopOrderSummary) any { return r.ID }),
+	},
+	Status: column.Column[ShopOrderSummary]{
+		Name:    "status",
+		Label:   L10nOrderSummaryReport_Status,
+		Kind:    column.Enum,
+		Options: AllOrderStatusOptions(),
+		Get: func(r ShopOrderSummary) column.Value {
+			return column.Value{Enum: r.Status}
+		},
+	},
+	Lines: column.Column[ShopOrderSummary]{
+		Name:  "lines",
+		Label: L10nOrderSummaryReport_Lines,
+		Kind:  column.Integer,
+		Get:   column.Field(column.Integer, func(r ShopOrderSummary) any { return r.Lines }),
+	},
+}

@@ -26,7 +26,7 @@ func each(elem column.Kind, v any) column.Value {
 }
 
 func TestEach(t *testing.T) {
-	a, seven, small := "a", int32(7), size("small")
+	a, seven, small, red := "a", int32(7), size("small"), &shade{code: "red"}
 	text := func(ss ...string) column.Value {
 		v := column.Value{Many: []column.Value{}}
 		for _, s := range ss {
@@ -71,6 +71,7 @@ func TestEach(t *testing.T) {
 		{"no options", column.Enum, []size{}, sizes()},
 		{"a null among options", column.Enum, []*size{&small, nil}, sizes(size("small"))},
 		{"any options, one nil", column.Enum, []option.SelectOption{small, nil}, sizes(size("small"))},
+		{"any options, one a nil pointer", column.Enum, []option.SelectOption{&small, (*size)(nil), red}, sizes(size("small"), red)},
 	} {
 		if got := each(tc.elem, tc.v); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: %+v, want %+v", tc.name, got, tc.want)
