@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.8.0 (2026-12-23)
 
 Amendment A10, approved by epistemer on 2026-12-22 (ADR 0011). Additive: an
 app with no `:many` query whose name ends in `Report` gets the same files.

@@ -1020,7 +1020,7 @@ ends in `_view`:
 | A query whose name, as written, is a method `List<Type>` | `models: query "ListOrderSummaryView" clashes with the listing method of view "order_summary_view"` |
 | An enum whose `structName` is `Listings`, the type sqlc would then declare (a query named `Listings` gives a method and the constant `listings`, which don't clash) | `models: enum "listings" gives sqlc the Go name "Listings", which views declares` |
 | A query whose sqlc constant (its name with the first letter lower-cased) hides a name the views file uses: `listing`, `column` (A4), `context`, `append`, `len`, `nil`, `int64`, `string`, `error` or `any` (A10) | `models: query "Listing" gives sqlc the constant "listing", which hides a name the views file uses` |
-| A view's column set `<Type>Columns` (A4) is already a query's, a relation's or an enum's Go name, or an enum constant's (A10) | `models: view "order_view": its column set "OrderViewColumns" is already a query's, a relation's or an enum's Go name` |
+| A view's column set `<Type>Columns` (A4) is already the Go name of a query or its constant, a relation, or an enum, its `Null` type or one of its constants (A10) | `models: view "order_view": its column set "OrderViewColumns" is already a query's, a relation's or an enum's Go name` |
 
 Made by `views` only (A10), for a report. Each message names the query and
 ends with a way out that always works: `, or give the query a name that
@@ -1532,7 +1532,7 @@ for an app that doesn't import it, and models' root module is unchanged.
 | C6 | Periods | Day and month, by `Span` and `Calendar` | Weeks and rolling windows now |
 | C7 | The table | `counters` | `counter_values` |
 
-### A10. Column sets for reports (2026-12-22, unreleased)
+### A10. Column sets for reports (2026-12-22, for v0.8.0)
 
 > **Approved by epistemer on 2026-12-22, additive.** The design is
 > [ADR 0011](adr/0011-column-sets-for-reports.md). §0, §2, §4, §4.3, §5, §6
