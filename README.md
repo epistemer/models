@@ -127,6 +127,12 @@ To embed the listing methods in your own interface next to sqlc's
 `Querier`, set sqlc's `emit_interface: true`:
 `type Q interface { models.Querier; models.Listings }`.
 
+**Arrays.** A view can hold what other tables have of a row as an array of
+text, integers or an enum. `listing.Has` keeps the rows whose array holds a
+value: `{Column: c.Statuses.Name, Op: listing.Has, Value: models.OrderStatusPaid}`
+for the customers with a paid order. Cast an aggregate, or sqlc can't tell
+its type: `ARRAY(SELECT o.status FROM …)::order_status[] AS statuses`.
+
 **Interfaces for tables and forms.** models owns what a table or form
 package needs from the models, so those packages depend on models and not
 the other way: `option.SelectOption` (`Value()`, `Label()`), which every

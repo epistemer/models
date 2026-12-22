@@ -7,6 +7,16 @@
 - **`column.Of`** declares a column of rows that no view has, in one line: the
   label's key is its name, and what the function returns gives its kind
   (amendment A11).
+- **Columns that hold several values** (amendment A12). An array of text,
+  integers or an enum in a `_view` gets a column of the new kind
+  `column.Many`, whose values' kind is `Column.Elem`; it was left out. Its
+  getter is `column.Each`, and its values are in `Value.Many`.
+- **`listing.Has`** keeps the rows whose array column holds a value.
+
+### Changed
+
+- `column.Value` holds a slice now, so two values no longer compare with
+  `==`. Compare the field of their kind, or use `reflect.DeepEqual`.
 
 ## migrate/v0.8.1 (2026-12-14)
 

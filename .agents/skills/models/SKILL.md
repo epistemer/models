@@ -1,6 +1,6 @@
 ---
 name: models
-description: How to use models (github.com/epistemer/models), neozp's generators for database models that sqlc generates. Use it when adding labels, enum Label()/Value()/MarshalText()/UnmarshalText() methods and option lists (option.SelectOption, option.Static) or view listings (List<Type> with a listing.Source or listing.Query: search, filters, sort, paging, total) to an app's sqlc models, building a table or form package on models' interfaces (option.SelectOption, listing.Source, listing.Labeler), writing the sqlc.yaml gen json block (with emit_pointers_for_null_types and overrides such as decimal.Decimal or time.Time, which column sets read through column.Field) or the genx.yaml entries for models (labels, enums, views, pgx with RegisterTypes for pgxpool's AfterConnect, the dir, package and table_prefix parameters), running database migrations and seeds (the nested module models/migrate: migrate.New, Up, To, Force, Status, Seed with Run and Ended for the app's after-commit hooks, ErrDirty, ErrAhead, ErrNotCurrent; migratetest.Pool, RoundTrip, Fixtures; golang-migrate files as sqlc's schema), keeping a count and a sum per subject, name and day or month in the app's transaction (the nested module models/counter: counter.Schema, Get, Add, Lock for a limit check, Key, Subject, Value, Span Day/Month, Period, ParsePeriod, In and Calendar, ErrKey, ErrSpan, ErrPeriod), declaring listing column names, seed names and counter names once as typed Go values instead of repeated strings, reading what models generates (keys table.<table>.<T>_<C>, enum.<enum>.<value>, L10n variables, L10n(path), <Type>Columns), or fixing one of its refusals.
+description: How to use models (github.com/epistemer/models), neozp's generators for database models that sqlc generates. Use it when adding labels, enum Label()/Value()/MarshalText()/UnmarshalText() methods and option lists (option.SelectOption, option.Static) or view listings (List<Type> with a listing.Source or listing.Query: search, filters, sort, paging, total, and listing.Has for a filter on a view's array column) to an app's sqlc models, building a table or form package on models' interfaces (option.SelectOption, listing.Source, listing.Labeler), writing the sqlc.yaml gen json block (with emit_pointers_for_null_types and overrides such as decimal.Decimal or time.Time, which column sets read through column.Field) or the genx.yaml entries for models (labels, enums, views, pgx with RegisterTypes for pgxpool's AfterConnect, the dir, package and table_prefix parameters), running database migrations and seeds (the nested module models/migrate: migrate.New, Up, To, Force, Status, Seed with Run and Ended for the app's after-commit hooks, ErrDirty, ErrAhead, ErrNotCurrent; migratetest.Pool, RoundTrip, Fixtures; golang-migrate files as sqlc's schema), keeping a count and a sum per subject, name and day or month in the app's transaction (the nested module models/counter: counter.Schema, Get, Add, Lock for a limit check, Key, Subject, Value, Span Day/Month, Period, ParsePeriod, In and Calendar, ErrKey, ErrSpan, ErrPeriod), declaring listing column names, seed names and counter names once as typed Go values instead of repeated strings, reading what models generates (keys table.<table>.<T>_<C>, enum.<enum>.<value>, L10n variables, L10n(path), <Type>Columns), or fixing one of its refusals.
 ---
 
 # Using models
@@ -12,7 +12,7 @@ since), **`migrate/v0.8.1`** (2026-12-14) and **`counter/v0.1.0`**
 go.mod; if one is newer, read the repo's CHANGELOG.md (the nested modules
 are tagged `migrate/vX.Y.Z` and `counter/vX.Y.Z`). The contract is
 [docs/interface.md](https://github.com/epistemer/models/blob/main/docs/interface.md)
-(locked 2026-11-14, amendments A1–A9); when this skill and that file
+(locked 2026-11-14, amendments A1–A12); when this skill and that file
 disagree, the file wins. The why is ADR 0001, ADR 0005 for views, ADR 0006
 for the UI interfaces, ADR 0007 for column sets, ADR 0008 for reading any
 field type, ADR 0009 for migrations and seeds and ADR 0010 for counters. A
@@ -193,7 +193,7 @@ type Q interface { models.Querier; models.Listings }
 ```
 
 - Package `github.com/epistemer/models/listing`: `Query`, `Filter`, `Op`
-  (`Eq Ne Lt Le Gt Ge`), `Sort`, `Build` (for generated code), `ErrQuery`,
+  (`Eq Ne Lt Le Gt Ge`, and `Has` for an array), `Sort`, `Build` (for generated code), `ErrQuery`,
   `Source` (`ListingQuery() Query`; a table implements it with its own
   state; must not be nil) and `Labeler`
   (`LabelOf(ctx, id string) (string, bool, error)`: the text of the id a
@@ -201,8 +201,8 @@ type Q interface { models.Querier; models.Listings }
   text from the view's joins; the app implements it, nothing generates it).
 - Column names are SQL names, checked against the view's columns: an
   unknown one is `ErrQuery`, never SQL, but only at run time. Write
-  `c.Status.Name`, not `"status"`. A column the set leaves out (an array,
-  json) has no field; declare its name once as a package-level const. So are a search without
+  `c.Status.Name`, not `"status"`. A column the set leaves out (json,
+  bytea) has no field; declare its name once as a package-level const. So are a search without
   `SearchIn`, a nil value (typed nils too; `IS NULL` isn't supported yet),
   a negative limit or offset. A non-nil value the driver encodes as NULL
   (`pgtype.Text{}`, `sql.NullString{}`) gives `col = NULL`: no rows.
@@ -225,6 +225,14 @@ type Q interface { models.Querier; models.Listings }
   label.
 - Labels for a view's columns: `c.Status.Label`, or the `L10n<T>_<C>`
   variable.
+- **Rows by what another table has of them** (A12, after v0.7.0): hold it in
+  the view as an array and filter with
+  `{Column: c.Statuses.Name, Op: listing.Has, Value: models.OrderStatusPaid}`
+  (`$n = ANY(col)`), never a query of the page's own. One value a filter; an
+  empty or null array holds none. In the view: cast it
+  (`ARRAY(SELECT o.status …)::order_status[]`), or sqlc types it
+  `interface{}` and the set leaves it out; keep nulls out of it, which
+  `[]string` can't scan; an array of an enum needs `RegisterTypes`.
 - Not yet: `IN`, `IS NULL`, joins, building a `Query` from an HTTP request
   (the future admin-table package's job).
 
@@ -252,14 +260,19 @@ hand-written empty-key label type.
 c := models.OrderListViewColumns // import "github.com/epistemer/models/column"
 c.Status.Name     // "status", the SQL name
 c.Status.Label    // L10nOrderListView_Status
-c.Status.Kind     // column.Enum (Text, Integer, Number, Bool, Date, Time, Enum)
+c.Status.Kind     // column.Enum (Text, Integer, Number, Bool, Date, Time, Enum, Many)
 c.Status.Options  // AllOrderStatusOptions()
-v := c.Note.Get(row) // column.Value{Null, Text, Int, Num, Bool, Time, Enum}
+v := c.Note.Get(row) // column.Value{Null, Text, Int, Num, Bool, Time, Enum, Many}
 ```
 
-- One field per column a kind takes, named as the row's field. Arrays and
-  other types (json, bytea, interval) are left out, named in a comment.
-- Every getter but an enum's is
+- One field per column a kind takes, named as the row's field. Other types
+  (json, bytea, interval, an array of arrays, of `uuid` or of another kind)
+  are left out, named in a comment.
+- An array of text, integers or an enum is `column.Many` (A12, after v0.7.0):
+  `c.Statuses.Elem` is its values' kind, `Options` an enum's, `Value.Many` the
+  values, nulls left out; a null array is `Null`. Its getter is
+  `column.Each(column.<Elem>, …)`. Two `column.Value`s don't compare with `==`.
+- Every other getter but an enum's is
   `column.Field(column.<Kind>, func(r <Type>) any { return r.<Field> })`
   (v0.5.0). It learns the field's Go type once, at package init, and reads
   pgtype types, `*T` from `emit_pointers_for_null_types`, and override

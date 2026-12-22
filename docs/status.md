@@ -3,6 +3,19 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-22: columns that hold several values (A12)
+
+- **Landed:** `column.Many`, `Column.Elem`, `Value.Many` and `column.Each`;
+  `listing.Has`; the `views` generator writes a column for an array of text,
+  integers or an enum. Tested on PostgreSQL with empty arrays, null ones and
+  nulls inside. An app's list pages found it: filters by a record that
+  another table links to.
+- **Decided for you:** N1 to N6 in interface §11, A12. It waits for your look
+  before a release. One thing breaks: `column.Value` no longer compares with
+  `==`.
+- **Next:** ui's filter on such a column (its A24), then the root module's
+  next minor release with A11.
+
 ## 2026-12-22: columns of rows that no view has (A11)
 
 - **Landed:** `column.Of`, for tables whose rows a program works out. An app's

@@ -1,7 +1,7 @@
 # models — Developer Interface (v1, locked)
 
 > Status: **locked by epistemer on 2026-11-14** (roadmap M1.5). Any change
-> needs an amendment, recorded in §11 (A1–A11). This document covers what
+> needs an amendment, recorded in §11 (A1–A12). This document covers what
 > an app writes and what it gets back; why it is so is in
 > [ADR 0001](adr/0001-models-on-sqlc.md), [ADR 0002](adr/0002-spike-s1-zp-labels.md)
 > and, for `views`, [ADR 0005](adr/0005-view-listings.md),
@@ -387,8 +387,10 @@ var OrderSummaryViewColumns = struct {
   | `date` | Date | `Time`, midnight UTC; an infinite one has zero `Time` and `Text` "infinity" or "-infinity" |
   | `timestamp`, `timestamptz` | Time | `Time`; infinite, as for `date` |
   | an enum of the default schema | Enum | `Enum`, the value; `Options` is `All<Type>Options()` |
+  | a one-dimensional array of a Text type but `uuid`, of an Integer type or of an enum of the default schema (A12) | Many | `Many`, one value each as above; `Elem` is the values' kind, and `Options` an enum's |
 
-- Every getter but an enum's is `column.Field` (§4.6, A5), which reads
+- An array's getter is `column.Each` (§4.6, A12). Every other getter but
+  an enum's is `column.Field` (§4.6, A5), which reads
   whatever Go type sqlc gives the field: pgtype's with sqlc's defaults,
   `*T` with `emit_pointers_for_null_types: true`, or an override's type
   (`decimal.Decimal`, `time.Time`, `uuid.UUID`, an app's
@@ -404,7 +406,9 @@ var OrderSummaryViewColumns = struct {
   and `uuid` stay pgtype.
 - A null is `Value{Null: true}`: a nil pointer, pgtype's `Valid` false,
   or sqlc's `Null<Type>`.
-- An array, or any other type (json, jsonb, bytea, interval, …), is left
+- An array of arrays, of `uuid`, of another type, or of `"char"` or an
+  unsized `bpchar` (sqlc gives their values no Go type), and any other type
+  (json, jsonb, bytea, interval, …), is left
   out, and the set's comment names it, with or without an override. It
   stays in the row and the listing.
 - `Label` is the column's variable from the labels file (§5), so the set
@@ -443,6 +447,9 @@ const (
 	Le Op = "<="
 	Gt Op = ">"
 	Ge Op = ">="
+
+	// Has keeps the rows whose Column, an array, holds Value (A12).
+	Has Op = "has"
 )
 
 type Sort struct {
@@ -488,6 +495,10 @@ type Labeler interface {
 - `ErrQuery` covers the query's shape only. A value its column can't take
   (`"bogus"` for an enum, `"x"` for a date) fails in pgx or PostgreSQL;
   the caller converts values by the column's type first.
+- `Has` (A12) is `$n = ANY("col")`: `Value` is one value of the array's
+  kind, an enum's as for `Eq`. An empty array and a null one hold nothing. A
+  column that isn't an array, or a slice for `Value`, fails in pgx or
+  PostgreSQL, since `Build` knows the columns' names and not their types.
 - The search matches PostgreSQL's text form of a value: an enum's SQL
   value, not its label; a timestamp in the session's time zone.
 - `Limit` and `Offset` page by `Sort`, so stable pages need a `Sort` ending
@@ -528,7 +539,7 @@ so models depends on neither (ADR 0006). A data label has no key, so a
 `option` only, as `option` does:
 
 ```go
-type Kind uint8 // Text, Integer, Number, Bool, Date, Time, Enum
+type Kind uint8 // Text, Integer, Number, Bool, Date, Time, Enum, Many
 func (k Kind) String() string
 
 // Value is a cell's plain value: the field of its kind holds it, unless Null.
@@ -540,6 +551,7 @@ type Value struct {
 	Bool bool                // Bool
 	Time time.Time           // Date (midnight UTC) and Time
 	Enum option.SelectOption // Enum
+	Many []Value             // Many: the values that aren't null, in the array's order (A12)
 }
 
 // Column is one column of a relation whose rows are R.
@@ -547,7 +559,8 @@ type Column[R any] struct {
 	Name    string                // its SQL name
 	Label   i18n.TKer
 	Kind    Kind
-	Options []option.SelectOption // an enum's, in schema order
+	Elem    Kind                  // of a Many column, each value's kind (A12)
+	Options []option.SelectOption // an enum's, in schema order, or an array of an enum's
 	Get     func(R) Value
 }
 
@@ -559,6 +572,11 @@ func Infinite(sign int8) Value    // an infinite date or time, for generated get
 // generated column sets (A5). It calls field once, on R's zero value, to
 // learn the field's type, and panics there if k can't read that type.
 func Field[R any](k Kind, field func(R) any) func(R) Value
+
+// Each is Field for an array (A12): a getter that reads a row's field, a
+// slice, as a Many value whose values are of kind elem: Text, Integer or
+// Enum. It panics on another kind, and on a type it can't read.
+func Each[R any](elem Kind, field func(R) any) func(R) Value
 
 // Of declares a column of rows that no view has: what a program worked out
 // or another system answered (A11). The label's key is its name, and what get
@@ -586,6 +604,12 @@ What each kind takes:
 | Bool | a bool |
 | Date, Time | a `time.Time`; `"infinity"` or `"-infinity"` as `Infinite` |
 | Enum | nothing: generated enum getters read the field themselves |
+| Many | nothing: `Each` reads arrays |
+
+`Each` reads a slice, named or not: a nil one is `Null`, and one with no
+value has an empty `Many`. Each value of Text or Integer is read as above;
+of Enum, it is an `option.SelectOption`, or a pointer to one. A null inside
+is left out (A12).
 
 - A type `Field` can't read, or a kind that can't take it, panics when the
   set is declared, which is when the models package is initialized: at
@@ -1021,6 +1045,10 @@ a refusal, or a method nothing calls; never in a wrong key.
 | A table whose sqlc type is `Listings` (sqlc's singular of its name, which models can't compute) | `Listings redeclared` |
 | An `overrides` entry on a `_view` relation's enum column, or on an enum's type (A5) | the field isn't `<Type>` or `Null<Type>`: the enum column's getter in `zz_<package>_views.go` doesn't compile |
 | An override over a kind-taking SQL type whose Go type `Field` can't read (a struct that isn't a `driver.Valuer`) (A5) | `column.Field` panics when the models package is initialized, naming the kind and the type |
+| An override over an array that takes a kind, whose Go type isn't a slice of what its kind reads (`pgtype.Array[T]`, a pointer to a slice) (A12) | `column.Each` panics when the models package is initialized, naming the type |
+| A null inside an array of a view (A12) | sqlc's `[]string` can't scan it, and the listing fails: filter it out in the view (`array_agg(x) FILTER (WHERE x IS NOT NULL)`), or override the column with `go_type: {type: string, pointer: true, slice: true}` |
+| An aggregate with no cast in a view, such as `array_agg(o.id) AS order_ids` (A12) | sqlc can't tell its type: the field is `interface{}` and the column is left out. Cast it: `::bigint[]` |
+| A view with an array of an enum, on a pool without `RegisterTypes` (A12) | pgx can't scan `[]<Type>`: set `RegisterTypes` as `AfterConnect` |
 | A method `MarshalText` or `UnmarshalText` on an enum type, of the app's own (A5) | `MarshalText redeclared` |
 | An enum whose array PostgreSQL didn't name `_<enum>` (a name of 63 bytes, or a clash) (A5) | `RegisterTypes` fails on connect, from pgx's `LoadTypes` |
 | A function `RegisterTypes` of the app's own in the package, or a table whose sqlc type, made singular, is `RegisterTypes` (A5) | `RegisterTypes redeclared` |
@@ -1473,3 +1501,38 @@ var step = column.Of(l10nStep, func(s Step) string { return s.Name })
 | O3 | The kind | From the type that `get` returns | An argument |
 | O4 | A zero `time.Time` | Null: Go rows have no other way to say "never" | The year 1 |
 | O5 | Searching and sorting such rows | Not here: a table over them shows them all (ui's `TableView.Rows`). Rows to search are a view's | A listing over a slice |
+
+### A12. Columns that hold several values (2026-12-22)
+
+Decided by Claude as owner under neozp D19; epistemer can overturn any of it.
+Not in a release until epistemer has seen it.
+
+A list page often keeps the rows that have some other record: the orders with
+this product, the customers with a paid order. A view can hold those records
+as an array (`ARRAY(SELECT …)::bigint[]`), but its column was left out of the
+set, and `listing` had no way to ask what an array holds, so such a filter
+needed a query of its own.
+
+- **`column.Many`**: the kind of an array of text, integers or an enum.
+  `Column.Elem` is the kind of its values, and `Value.Many` holds them.
+- **`column.Each`** reads one, for generated sets (§4.6).
+- **`listing.Has`**: the rows whose array holds a value (§4.4).
+- **`views`** writes a column for such an array, where it left it out.
+
+```go
+c := models.CustomerListViewColumns
+listing.Filter{Column: c.Statuses.Name, Op: listing.Has, Value: models.OrderStatusPaid}
+```
+
+| | Choice | Taken | Alternative |
+|---|---|---|---|
+| N1 | How a column says so | One kind, `Many`, and `Elem` for the values' | A kind for each array, or a flag beside `Kind` that every reader of `Kind` would have to know |
+| N2 | Which arrays | Of text, integers and enums, in one dimension: what a page filters on | `uuid` and the other kinds, which can come later |
+| N3 | A null inside | Left out: it matches no filter | A null `Value` in `Many` |
+| N4 | An empty array and a null one | Told apart by `Null`; neither matches a filter | Both null |
+| N5 | The SQL | `$n = ANY("col")`, whose value has the type of the array's | `"col" @> ARRAY[$n]`, which a GIN index can serve, but needs the type written out. An array that a view works out has no index either way |
+| N6 | Several values at once | Not here: `Has` takes one, as `Eq` does, and two filters ask for both | "Any of" these, with a slice |
+
+**What it changes for an app.** Generated sets gain a field for each such
+array. `column.Value` holds a slice, so Go no longer compares two with `==`:
+compare the field of their kind, or use `reflect.DeepEqual` in a test.
