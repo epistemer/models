@@ -10,7 +10,8 @@ by genx. It is interface §2 as an app writes it:
 | [tools.go](tools.go) | The blank imports that keep models and i18n required |
 | [db/migrations/](db/migrations/) | The schema as golang-migrate files, also sqlc's `schema:`; `shop_order_list_view` ends in `_view`, so it gets `ListShopOrderListView` |
 | [db/db.go](db/db.go) | The migrations, embedded for models' `migrate` |
-| [main.go](main.go) | Prints labels and, with `DATABASE_URL` set, migrates the database, seeds a demo shop once and prints a page of paid orders through the listing; its `go:generate` runs genx |
+| [db/query.sql](db/query.sql) | The queries; `OrdersReport` is a `:many` query whose name ends in `Report`, so it gets `OrdersReportColumns` |
+| [main.go](main.go) | Prints labels and, with `DATABASE_URL` set, migrates the database, seeds a demo shop once and prints a page of paid orders through the listing and the orders per day through `OrdersReportColumns`; its `go:generate` runs genx |
 | [main_test.go](main_test.go) | `genx check` from a test, and a translation shown through the labels |
 | [db_test.go](db_test.go) | With `MODELS_TEST_DATABASE_URL`: the migrations' round trip and the seed applied once (`migratetest`) |
 

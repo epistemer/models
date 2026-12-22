@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+Amendment A10, approved by epistemer on 2026-12-22 (ADR 0011). Additive: an
+app with no `:many` query whose name ends in `Report` gets the same files.
+
+- **Column sets for reports.** `views` writes `<Query>Columns` for every
+  `:many` query whose name ends in `Report`: the set a view gets, over the
+  row type sqlc generates for the query. No listing, filter or sort: a report
+  runs its own query. `labels` writes a title and a label per column, as for a
+  view named after the query in snake case: `table.revenue_report`,
+  `L10nRevenueReport_Fees`.
+- **An app that already has such a query** gets the new labels and, with
+  `views`, the new set. **It can stop a run that worked:** `views` refuses a
+  report it can't match (one column, an unnamed or repeated column,
+  `sqlc.embed`, the name of a table or view; interface §6). The message says
+  what to change; a name that doesn't end in `Report` always works. A
+  hand-written `<Query>Columns` in the models package is now `redeclared`:
+  delete it. Interface §11, A10 has the whole list.
+- **Cast what a report computes.** Without a `database:` in its config, sqlc
+  types `sum` as `bigint` and `max` as nothing: write `sum(fee)::numeric`.
+
+### Fixed
+
+- `views` refuses a query named `Any` when it writes a file: its constant
+  hid the `any` of every getter (since v0.5.0), so the file didn't compile.
+- `views` refuses a view whose column set has the name of an enum's constant,
+  which didn't compile either (since v0.4.0).
+
 ## migrate/v0.8.1 (2026-12-14)
 
 ### Fixed

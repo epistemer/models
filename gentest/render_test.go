@@ -405,6 +405,8 @@ func TestViewsRefusals(t *testing.T) {
 		{"query named like a column set", in(table("order_view", "id"), "", `{"name": "OrderViewColumns"}`), `models: view "order_view": its column set "OrderViewColumns" is already a query's, a relation's or an enum's Go name`},
 		{"relation named like a column set", in(table("order_view", "id")+", "+table("order_view_columns", "id"), "", ""), `models: view "order_view": its column set "OrderViewColumns" is already a query's, a relation's or an enum's Go name`},
 		{"query hiding context", in(table("order_view", "id"), "", `{"name": "Context"}`), `models: query "Context" gives sqlc the constant "context", which hides a name the views file uses`},
+		{"query hiding any", in(table("order_view", "id"), "", `{"name": "Any"}`), `models: query "Any" gives sqlc the constant "any", which hides a name the views file uses`},
+		{"enum constant named like a column set", in(table("order_view", "id"), enum("order_view", "columns"), ""), `models: view "order_view": its column set "OrderViewColumns" is already a query's, a relation's or an enum's Go name`},
 		{"query named like an oxen method", in(table("oxen_view", "id"), "", `{"name": "ListOxView"}`), `models: query "ListOxView" clashes with the listing method of view "oxen_view"`},
 		{"enum named Listings", in(table("order_view", "id"), enum("listings", "a"), ""), `models: enum "listings" gives sqlc the Go name "Listings", which views declares`},
 	} {
@@ -570,5 +572,284 @@ func TestReadableValue(t *testing.T) {
 		if g, ok := got[tc.key]; !ok || g != tc.want {
 			t.Errorf("key %q: got %q (present=%v), want %q", tc.key, g, ok, tc.want)
 		}
+	}
+}
+
+// Reports (interface §4.3, A10). A column of a query, as sqlc v1.29.0
+// writes it: a type of sqlc's, and whether it is NOT NULL.
+type col struct {
+	name, typ string
+	notNull   bool
+	table     string // the table it is read from, if it is
+}
+
+func (c col) json() string {
+	table := "null"
+	if c.table != "" {
+		table = fmt.Sprintf(`{"schema": "", "name": %q}`, c.table)
+	}
+	return fmt.Sprintf(`{"name": %q, "original_name": %q, "not_null": %v, "type": {"schema": "", "name": %q}, "table": %s, "embed_table": null}`,
+		c.name, c.name, c.notNull, c.typ, table)
+}
+
+func jsons(cols []col) string {
+	var cs []string
+	for _, c := range cols {
+		cs = append(cs, c.json())
+	}
+	return strings.Join(cs, ", ")
+}
+
+func query(name, cmd string, cols ...col) string {
+	return fmt.Sprintf(`{"name": %q, "cmd": %q, "columns": [%s]}`, name, cmd, jsons(cols))
+}
+
+func typedTable(name string, cols ...col) string {
+	return fmt.Sprintf(`{"rel": {"name": %q}, "comment": "", "columns": [%s]}`, name, jsons(cols))
+}
+
+var (
+	day   = col{name: "day", typ: "date", notNull: true}
+	total = col{name: "total", typ: "pg_catalog.numeric", notNull: true}
+)
+
+// TestWithoutReports: without a report, what the shop fixture gives is what
+// it gave before reports: the golden files, up to the first report. The
+// queries stay, under names that don't end in Report.
+func TestWithoutReports(t *testing.T) {
+	b, err := os.ReadFile(shopRequest.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = bytes.ReplaceAll(b, []byte(`Report",`), []byte(`Rows",`))
+	in := genxtest.Input{Path: filepath.Join(t.TempDir(), "request.json"), Domain: domain}
+	if err := os.WriteFile(in.Path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ generator, file, golden, report string }{
+		{"views", "models/zz_models_views.go", "shop-defaults_views.go.txt", "\n// KindsReportColumns are"},
+		{"labels", "models/zz_models.labels.json", "shop-defaults.labels.json", ",\n    {\n      \"key\": \"table.kinds_report\""},
+	} {
+		want, err := os.ReadFile(filepath.Join("testdata", "golden", c.golden))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, reports, ok := bytes.Cut(want, []byte(c.report))
+		if !ok {
+			t.Fatalf("%s has no report", c.golden)
+		}
+		if c.generator == "labels" { // the end of the file
+			i := bytes.Index(reports, []byte("\n  ],"))
+			before = append(bytes.Clone(before), reports[i:]...)
+		}
+		if got := only(t, render(t, c.generator, nil, in), c.file); !bytes.Equal(got, before) {
+			t.Errorf("%s: without reports, got:\n%s", c.generator, got)
+		}
+	}
+}
+
+// TestReportsIgnored: another command, or a name that doesn't end in
+// Report, makes no report.
+func TestReportsIgnored(t *testing.T) {
+	for _, q := range []string{
+		query("FeesReport", ":one", day, total),
+		query("FeesReport", ":exec"),
+		query("FeesReport", ":execrows"),
+		query("FeesReport", ":batchmany", day, total),
+		query("ReportFees", ":many", day, total),
+		query("FeesReports", ":many", day, total),
+		query("Feesreport", ":many", day, total),
+	} {
+		in := request(t, "public", public(table("note", "id"), ""), q)
+		if files := render(t, "views", nil, in); len(files) != 0 {
+			t.Errorf("views wrote %v for %s", names(files), q)
+		}
+		if labels := only(t, render(t, "labels", nil, in), "models/zz_models.labels.json"); bytes.Contains(labels, []byte("eport")) {
+			t.Errorf("labels for %s:\n%s", q, labels)
+		}
+	}
+}
+
+// TestReportNames: the names a report gives (§5.2). Its set and row are
+// named after the query as written, its labels after it in snake case, as a
+// view of that name. A file with no view declares no Listings, imports no
+// listing, and lets a query hide the names only a listing uses.
+func TestReportNames(t *testing.T) {
+	fee := col{name: "shop_fee", typ: "numeric"}
+	in := request(t, "public", public("", ""), strings.Join([]string{
+		query("RevenueReport", ":many", day, fee),
+		query("HTTPTop10FeesReport", ":many", day, col{name: "customer_id", typ: "bigint", notNull: true}),
+		query("Shop_FeesReport", ":many", day, total),
+		query("Report", ":many", day, total),
+		query("Listing", ":one", day),
+	}, ", "))
+	params := map[string]any{"table_prefix": "shop_"}
+	views := string(only(t, render(t, "views", params, in), "models/zz_models_views.go"))
+	for _, want := range []string{
+		"// RevenueReportColumns are the RevenueReport query's columns, for a table package (A10).\nvar RevenueReportColumns = struct {",
+		"ShopFee column.Column[RevenueReportRow]",
+		`"shop_fee"`, "L10nRevenueReport_Fee,",
+		"var HTTPTop10FeesReportColumns = struct {", "CustomerID column.Column[HTTPTop10FeesReportRow]", "L10nHttpTop10FeesReport_CustomerId,",
+		"var Shop_FeesReportColumns = struct {", "column.Column[Shop_FeesReportRow]", "L10nFeesReport_Total,",
+		"var ReportColumns = struct {", "L10nReport_Total,",
+	} {
+		if !strings.Contains(views, want) {
+			t.Errorf("views file lacks %s:\n%s", want, views)
+		}
+	}
+	for _, unwanted := range []string{"Listings", "models/listing", `"context"`} {
+		if strings.Contains(views, unwanted) {
+			t.Errorf("views file has %s:\n%s", unwanted, views)
+		}
+	}
+	labels := string(only(t, render(t, "labels", params, in), "models/zz_models.labels.json"))
+	for _, want := range []string{
+		`"key": "table.revenue_report",
+      "path": "table.revenue_report",
+      "text": "Revenue Report",
+      "var": "L10nRevenueReport"`,
+		`"key": "table.revenue_report.RevenueReport_Fee",
+      "path": "table.revenue_report.shop_fee",
+      "text": "Fee",
+      "var": "L10nRevenueReport_Fee"`,
+		`"key": "table.http_top10_fees_report.HttpTop10FeesReport_CustomerId"`,
+		`"key": "table.shop_fees_report",
+      "path": "table.shop_fees_report",
+      "text": "Fees Report",
+      "var": "L10nFeesReport"`,
+	} {
+		if !strings.Contains(labels, want) {
+			t.Errorf("labels file lacks %s:\n%s", want, labels)
+		}
+	}
+}
+
+// TestReportRowType: the type of a report's rows. When its columns are
+// exactly a table's, sqlc returns the table's own struct, named after the
+// table's singular. Every want is what sqlc v1.29.0 generated for the same
+// tables and queries (2026-12-22); the shop fixture and gentest compile one
+// of each.
+func TestReportRowType(t *testing.T) {
+	id := col{name: "id", typ: "pg_catalog.int8", notNull: true}
+	of := func(table string, cols ...col) []col {
+		out := slices.Clone(cols)
+		for i := range out {
+			out[i].table = table
+		}
+		return out
+	}
+	null := func(c col) col { c.notNull = false; return c }
+	for _, c := range []struct {
+		name  string
+		table string
+		has   []col // the table's columns
+		query []col
+		want  string
+	}{
+		{"a table's columns", "daily_totals", []col{day, total}, of("daily_totals", day, total), "DailyTotal"},
+		{"a city", "shop_cities", []col{id, day}, of("shop_cities", id, day), "ShopCity"},
+		{"data", "order_data", []col{id, day}, of("order_data", id, day), "OrderDatum"},
+		{"status", "statuses", []col{id, day}, of("statuses", id, day), "Status"},
+		{"upper case", "Boxes", []col{id, day}, of("Boxes", id, day), "Box"},
+		{"news", "news", []col{id, day}, of("news", id, day), "News"},
+		{"people", "people", []col{id, day}, of("people", id, day), "Person"},
+		{"another order", "daily_totals", []col{day, total}, of("daily_totals", total, day), "FeesReportRow"},
+		{"fewer columns", "daily_totals", []col{id, day, total}, of("daily_totals", day, total), "FeesReportRow"},
+		{"one computed", "daily_totals", []col{day, total}, append(of("daily_totals", day), total), "FeesReportRow"},
+		{"of a CTE", "daily_totals", []col{day, total}, of("x", day, total), "FeesReportRow"},
+		{"an outer join, a bigint among them", "daily_totals", []col{id, day}, of("daily_totals", null(id), null(day)), "FeesReportRow"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := request(t, "public", public(typedTable(c.table, c.has...), ""), query("FeesReport", ":many", c.query...))
+			views := string(only(t, render(t, "views", nil, in), "models/zz_models_views.go"))
+			if !strings.Contains(views, "column.Column["+c.want+"]{") {
+				t.Errorf("the rows aren't %s:\n%s", c.want, views)
+			}
+		})
+	}
+}
+
+// TestReportRefusals: the reports views refuses (§6, A10). labels and enums
+// don't, since an app may use them without views: labels leaves the report's
+// labels out.
+func TestReportRefusals(t *testing.T) {
+	const orRename = `, or give the query a name that doesn't end in "Report"`
+	note := table("note", "id")
+	named := func(name string) col { return col{name: name, typ: "bigint", notNull: true} }
+	unnamed, embed := named(""), strings.Replace(query("FeesReport", ":many", named("note"), day), `"embed_table": null`, `"embed_table": {"name": "note"}`, 1)
+	outer := []col{{name: "day", typ: "date", table: "days"}, {name: "total", typ: "pg_catalog.numeric", table: "days"}}
+	for _, c := range []struct {
+		name                          string
+		engine, tables, enums, prefix string
+		query                         string
+		want                          string
+	}{
+		{name: "another engine", engine: "mysql", tables: note, query: query("FeesReport", ":many", day, total),
+			want: `models: query "FeesReport": a report's columns need PostgreSQL, and the request's engine is "mysql"; leave views out of the generators` + orRename},
+		{name: "a name outside ASCII", tables: note, query: query("CaféReport", ":many", day, total),
+			want: `models: query "CaféReport": a report's name has only ASCII letters, digits and _; rename it` + orRename},
+		{name: "a name that is the prefix", tables: note, prefix: "fees_report", query: query("FeesReport", ":many", day, total),
+			want: `models: query "FeesReport": nothing is left of its name, "fees_report" in snake case, after table_prefix; rename it` + orRename},
+		{name: "an embedded struct", tables: note, query: embed,
+			want: `models: query "FeesReport": its row has a struct from sqlc.embed, not a column; select that table's columns by name` + orRename},
+		{name: "no columns", tables: note, query: query("FeesReport", ":many"),
+			want: `models: query "FeesReport": it returns no columns; select some` + orRename},
+		{name: "one column", tables: note, query: query("FeesReport", ":many", total),
+			want: `models: query "FeesReport": it returns one column, so sqlc gives it a bare value and no row type; select a second column` + orRename},
+		{name: "a column with no name", tables: note, query: query("FeesReport", ":many", day, unnamed),
+			want: `models: query "FeesReport": its column 2 has no name; name it with AS` + orRename},
+		{name: "a column that is no identifier", tables: note, query: query("FeesReport", ":many", day, named("Total (EGP)")),
+			want: `models: query "FeesReport": its column "Total (EGP)" gives no Go identifier; name it with AS, in letters, digits and _` + orRename},
+		{name: "a column outside ASCII", tables: note, query: query("FeesReport", ":many", day, named("prénom")),
+			want: `models: query "FeesReport": its column "prénom" gives no Go identifier; name it with AS, in letters, digits and _` + orRename},
+		{name: "two columns, one name", tables: note, query: query("FeesReport", ":many", day, named("count"), named("count")),
+			want: `models: query "FeesReport": its columns "count" and "count" both give the field "Count"; name them apart with AS` + orRename},
+		{name: "two columns, one key", tables: note, query: query("FeesReport", ":many", named("id"), named("Id")),
+			want: `models: query "FeesReport" column "id" and query "FeesReport" column "Id" both give the key "table.fees_report.FeesReport_Id"; rename one` + orRename},
+		{name: "a row only sqlc's options decide", tables: typedTable("days", day, total), query: query("FeesReport", ":many", outer...),
+			want: `models: query "FeesReport": whether sqlc returns table "days"'s struct or "FeesReportRow" depends on its Go options, which models can't see; add a column or rename one with AS` + orRename},
+		{name: "a query named like the set", tables: note, query: query("FeesReport", ":many", day, total) + ", " + query("FeesReportColumns", ":one", day),
+			want: `models: query "FeesReport": its column set "FeesReportColumns" is already a query's, a relation's or an enum's Go name; rename one` + orRename},
+		{name: "an enum named like the set", tables: note, enums: enum("fees_report_columns", "a"), query: query("FeesReport", ":many", day, total),
+			want: `models: query "FeesReport": its column set "FeesReportColumns" is already a query's, a relation's or an enum's Go name; rename one` + orRename},
+		{name: "an enum's constant named like the set", tables: note, enums: enum("fees", "report_columns"), query: query("FeesReport", ":many", day, total),
+			want: `models: query "FeesReport": its column set "FeesReportColumns" is already a query's, a relation's or an enum's Go name; rename one` + orRename},
+		{name: "a table named like the report", tables: table("fees_report", "id"), query: query("FeesReport", ":many", day, total),
+			want: `models: table "fees_report" and query "FeesReport" both give the key "table.fees_report"; rename one` + orRename},
+		{name: "a table with its variable", tables: table("app_fees_report", "id"), prefix: "app_", query: query("FeesReport", ":many", day, total),
+			want: `models: table "app_fees_report" and query "FeesReport" both give the variable "L10nFeesReport"; rename one` + orRename},
+		{name: "an enum value with its variable", tables: note, enums: enum("fees", "report"), query: query("FeesReport", ":many", day, total),
+			want: `models: enum "fees" value "report" and query "FeesReport" both give the variable "L10nFeesReport"; rename one` + orRename},
+		{name: "two reports, one relation", tables: note, query: query("FeesReport", ":many", day, total) + ", " + query("Fees_Report", ":many", day, total),
+			want: `models: query "FeesReport" and query "Fees_Report" both give the key "table.fees_report"; rename one` + orRename},
+		{name: "a query hiding any", tables: note, query: query("GoodReport", ":many", day, total) + ", " + query("Any", ":one", day),
+			want: `models: query "Any" gives sqlc the constant "any", which hides a name the views file uses`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			engine := c.engine
+			if engine == "" {
+				engine = "postgresql"
+			}
+			in := engineRequest(t, engine, "public", public(c.tables, c.enums), c.query)
+			params := map[string]any{"table_prefix": c.prefix}
+			f := &failure{TB: t}
+			files := genxtest.RenderParams(f, root, "views", params, in)
+			if f.msg == "" {
+				t.Fatalf("no refusal; wrote %v", names(files))
+			}
+			if !strings.Contains(f.msg, c.want) {
+				t.Errorf("message:\n%s\nwant it to contain:\n%s", f.msg, c.want)
+			}
+			render(t, "enums", params, in)
+			if !strings.Contains(c.want, "FeesReport") && !strings.Contains(c.want, "CaféReport") {
+				return // the report itself is fine
+			}
+			without := engineRequest(t, engine, "public", public(c.tables, c.enums), "")
+			const file = "models/zz_models.labels.json"
+			got, want := render(t, "labels", params, in)[file], render(t, "labels", params, without)[file]
+			if !bytes.Equal(got, want) {
+				t.Errorf("labels for a refused report:\n%s\nwant:\n%s", got, want)
+			}
+		})
 	}
 }
