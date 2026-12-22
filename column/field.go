@@ -61,6 +61,58 @@ func Field[R any](k Kind, field func(R) any) func(R) Value {
 	}
 }
 
+// Each returns a getter that reads a row's field, a slice, as a [Many] value
+// whose values are of kind elem: [Text], [Integer] or [Enum] (A12). Each value
+// is read as [Field] reads a field, or is an [option.SelectOption] for Enum. A
+// nil slice is null, and a null inside is left out. For generated column sets;
+// it calls field once, on R's zero value, to learn the field's type, and
+// panics there if it can't read that type.
+func Each[R any](elem Kind, field func(R) any) func(R) Value {
+	if elem != Text && elem != Integer && elem != Enum {
+		panic(fmt.Sprintf("column: Each can't read values of kind %s: they are %s, %s or %s", elem, Text, Integer, Enum))
+	}
+	var zero R
+	ft := reflect.TypeOf(field(zero))
+	if ft == nil {
+		panic(fmt.Sprintf("column: %s can't read a field of interface type", Many))
+	}
+	if ft.Kind() != reflect.Slice {
+		panicUnsupported(Many, ft)
+	}
+	read := readOption
+	if elem != Enum {
+		read = resolveReflectReader(elem, ft.Elem(), ft)
+	} else if !ft.Elem().Implements(optionType) {
+		panicUnsupported(elem, ft)
+	}
+	return func(r R) Value {
+		values := reflect.ValueOf(field(r))
+		if values.IsNil() {
+			return Value{Null: true}
+		}
+		many := make([]Value, 0, values.Len())
+		for i := range values.Len() {
+			if v := read(values.Index(i)); !v.Null {
+				many = append(many, v)
+			}
+		}
+		return Value{Many: many}
+	}
+}
+
+// readOption reads an option.SelectOption, or a pointer to one.
+func readOption(rv reflect.Value) Value {
+	if rv.Kind() == reflect.Pointer || rv.Kind() == reflect.Interface {
+		if rv.IsNil() {
+			return Value{Null: true}
+		}
+		if o, ok := rv.Elem().Interface().(option.SelectOption); ok {
+			return Value{Enum: o}
+		}
+	}
+	return Value{Enum: rv.Interface().(option.SelectOption)}
+}
+
 // Of declares a column of rows that no view has: what a program worked out
 // or another system answered (A11). The label's key is its name, and what get
 // returns gives its kind: a string is Text, an integer Integer, a float
