@@ -3,14 +3,17 @@
 package {{.package}}
 
 import (
+{{- if .views}}
 	"context"
-
+{{end}}
 	"github.com/epistemer/models/column"
+{{- if .views}}
 	"github.com/epistemer/models/listing"
+{{- end}}
 )
 
-var _ column.Kind // the import stays when no view has a column of a kind
-
+var _ column.Kind // the import stays when no {{if .views}}view{{else}}report{{end}} has a column of a kind
+{{if .views}}
 // Listings is the listing methods of Queries, one per view.
 type Listings interface {
 {{- range .views}}
@@ -72,13 +75,20 @@ func (q *Queries) {{.method}}(ctx context.Context, src listing.Source) ([]{{.typ
 	}
 	return items, total, nil
 }
-{{end}}
-{{range .views}}{{$type := .type}}
-// {{.type}}Columns are {{.name}}'s columns, for a table package (A4).
+{{end}}{{end}}
+{{range .sets}}{{$type := .type}}
+{{- if .report}}
+// {{.set}} are the {{.name}} query's columns, for a table package (A10).
+{{- else}}
+// {{.set}} are {{.name}}'s columns, for a table package (A4).
+{{- end}}
 {{- if .left}}
 // Left out, of a type no kind takes:{{range $i, $l := .left}}{{if $i}},{{end}} {{$l}}{{end}}.
 {{- end}}
-var {{.type}}Columns = struct {
+{{- if .cast}}
+// Cast an expression in the query (x::numeric) to give it a type.
+{{- end}}
+var {{.set}} = struct {
 {{- range .colset}}
 	{{.field}} column.Column[{{$type}}]
 {{- end}}

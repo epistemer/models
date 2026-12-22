@@ -1,12 +1,13 @@
 # models — Developer Interface (v1, locked)
 
 > Status: **locked by epistemer on 2026-11-14** (roadmap M1.5). Any change
-> needs an amendment, recorded in §11 (A1–A9). This document covers what
+> needs an amendment, recorded in §11 (A1–A10). This document covers what
 > an app writes and what it gets back; why it is so is in
 > [ADR 0001](adr/0001-models-on-sqlc.md), [ADR 0002](adr/0002-spike-s1-zp-labels.md)
 > and, for `views`, [ADR 0005](adr/0005-view-listings.md),
-> [ADR 0007](adr/0007-column-sets-for-views.md) and
-> [ADR 0008](adr/0008-column-sets-read-any-field.md).
+> [ADR 0007](adr/0007-column-sets-for-views.md),
+> [ADR 0008](adr/0008-column-sets-read-any-field.md) and
+> [ADR 0011](adr/0011-column-sets-for-reports.md).
 
 ## 0. Decisions
 
@@ -14,8 +15,8 @@
 |---|----------|--------|
 | D1 | What it is | Four trivial generators (genx) over sqlc's codegen request, and three runtime packages: `listing`, for the code `views` generates (A2), `option` (A3) and `column` (A4). No program |
 | D2 | App's choices | genx parameters (genx amendment A4): `dir`, `package`, `table_prefix` (§3) |
-| D3 | Generators | `labels` writes a `labels/v1` file; `enums` writes `Label()`, `Value()` and `All<Type>Options()` for every enum type (A3); `views` writes a `List<Type>` method and a column set for every relation whose name ends in `_view` (§4); `pgx` writes `RegisterTypes` (A5) |
-| D4 | Keys | zp's: `enum.<enum>.<value>`, `table.<table>`, `table.<table>.<T>_<C>` (§5.2) |
+| D3 | Generators | `labels` writes a `labels/v1` file; `enums` writes `Label()`, `Value()` and `All<Type>Options()` for every enum type (A3); `views` writes a `List<Type>` method and a column set for every relation whose name ends in `_view` (§4), and a column set for every `:many` query whose name ends in `Report` (A10); `pgx` writes `RegisterTypes` (A5) |
+| D4 | Keys | zp's: `enum.<enum>.<value>`, `table.<table>`, `table.<table>.<T>_<C>` (§5.2); a report has a table's, under its query's name in snake case (A10) |
 | D5 | Paths | The names in SQL: `enum.<enum>.<value>`, `table.<table>`, `table.<table>.<column>` (§5.2) |
 | D6 | Variables | `L10n<Const>` for an enum value (`<Const>` is sqlc's constant), `L10n<T>` and `L10n<T>_<C>` for tables and columns (§5.2) |
 | D7 | English text | The SQL comment, else the name made readable; an enum value made readable (A5, §5.3) |
@@ -86,8 +87,8 @@ use:
 The list form, `- github.com/epistemer/models: [labels, enums]`, uses every
 default. `enums` needs `labels` and i18n's `labels`: its methods return the
 variables those two declare. `views` needs them too, for its column sets'
-labels (A4), and `enums` when a view has an enum column, for its options;
-it needs sqlc's `sql_package: "pgx/v5"` (§7). `pgx` imports
+labels (A4), and `enums` when a view or a report has an enum column, for
+its options; its listings need sqlc's `sql_package: "pgx/v5"` (§7). `pgx` imports
 `github.com/jackc/pgx/v5`, so the app's module needs it at v5.7.0 or
 later; it reads no sqlc option and needs nothing else of models'.
 `labels` works alone.
@@ -169,9 +170,9 @@ Declared in models' metafile and set on its `use` entry (genx A4).
 | `pgx` | the one `sqlc.request/v1` file | `<dir>/zz_<package>_pgx.go` (A5) |
 
 With no request, neither writes anything. When the default schema gives no
-label at all (no table or view, and no enum value), `labels` writes
+label at all (no table or view, no enum value and no report), `labels` writes
 nothing; with no enum type, `enums` and `pgx` write nothing; with no relation whose name
-ends in `_view`, `views` writes nothing. Nothing empty is ever
+ends in `_view` and no report (§4.3), `views` writes nothing. Nothing empty is ever
 written, because i18n would turn an empty labels file into Go with an
 unused import. An enum with no values still gets its `Label()`, which
 always returns nil.
@@ -204,7 +205,8 @@ every label's variable and `L10n(path)`.
 Every label has all four fields. The order: each enum of the default schema
 in the request's order with its values in theirs, then each table and view
 in the request's order, each followed by its columns in the request's
-order. genx writes object keys sorted, as above, and indents its own way.
+order, then each report (A10) and its columns, in the request's order.
+genx writes object keys sorted, as above, and indents its own way.
 
 ### 4.2 The enums file
 
@@ -410,6 +412,56 @@ var OrderSummaryViewColumns = struct {
 - `Label` is the column's variable from the labels file (§5), so the set
   needs `labels` and i18n's `labels`; an enum column's `Options` needs
   `enums`.
+
+**Reports** (A10, [ADR 0011](adr/0011-column-sets-for-reports.md)). A
+report adds up over dates that are asked for, so it is a query with
+parameters and not a view. Every `:many` query whose name ends in `Report`
+is one, and the views file declares `<Query>Columns` for it, after the
+views' sets and in the request's order:
+
+```sql
+-- name: OrdersReport :many
+SELECT placed_at::date AS day, count(*) AS orders, sum(total)::numeric AS total
+FROM app_order WHERE placed_at >= sqlc.arg(since) AND placed_at < sqlc.arg(until)
+GROUP BY day ORDER BY day;
+```
+
+```go
+// OrdersReportColumns are the OrdersReport query's columns, for a table package (A10).
+var OrdersReportColumns = struct {
+	Day    column.Column[OrdersReportRow]
+	Orders column.Column[OrdersReportRow]
+	Total  column.Column[OrdersReportRow]
+}{
+	Day: column.Column[OrdersReportRow]{
+		Name: "day", Label: L10nOrdersReport_Day, Kind: column.Date,
+		Get:  column.Field(column.Date, func(r OrdersReportRow) any { return r.Day }),
+	},
+	// …
+}
+```
+
+- The app runs its own query, `q.OrdersReport(ctx, …)`. A report gets no
+  `List<Type>`, no place in `Listings`, no filter and no sort. When the app
+  has reports and no `_view` relation, the file declares no `Listings` and
+  imports `column` only.
+- Another command (`:one`, `:exec`, `:batchmany`, …) or a name that ends
+  otherwise (`report` in lower case too) makes no report.
+- The set is a view's: the same fields, kinds, options and getters, from the
+  type and the nullability sqlc gives each column of the query. A column of
+  a type no kind takes is left out and named in the comment.
+- **The rows' type** is what sqlc v1.29.0 generates: `<Query>Row`, or a
+  table's or a view's own struct when the query's columns are exactly its
+  columns, in its order. The struct's name is then `structName` of the
+  relation's name in sqlc's singular (`daily_totals` is `DailyTotal`).
+- **sqlc types a query's expressions by its own rules**, unless its config
+  names a `database:` to ask. Without one, `sum(…)` is `bigint` and NOT NULL
+  whatever it adds, arithmetic is `int`, `min`, `max` and `coalesce(sum(…), 0)`
+  have no type, and every cast is NOT NULL. So a report casts what it
+  computes: `sum(total)::numeric`, `max(placed_at)::timestamptz`. An
+  expression with no type is left out, and the comment says so. A sum that
+  isn't cast is an Integer column whose query fails when a row holds a
+  fraction or a null (§7).
 
 ### 4.4 Package listing
 
@@ -876,6 +928,7 @@ var (
 | `strip(s)` | Removes `table_prefix` from the front of `s`, if `s` starts with it | `app_order_line` → `order_line` |
 | `zpPascal(s)` | Splits `s` on `_`, drops empty parts, upper-cases the first character of each part if it is an ASCII letter, and joins them | `order_line` → `OrderLine`, `user_id` → `UserId`, `2fa` → `2fa` |
 | `readable(s)` | The same split, joined with spaces | `order_line` → `Order Line` |
+| `snake(q)` | A query's name in snake case (A10): `_` between a lower-case letter or a digit and a capital, and before the last capital of a run that a lower-case letter follows; then all in lower case | `RevenueReport` → `revenue_report`, `HTTPTop10FeesReport` → `http_top10_fees_report` |
 | `readableValue(v)` | For an enum value (A5): split at `.`, `_`, `-` and where lower case turns to upper, as handlers' §13.3; each word's first ASCII letter upper-cased; joined with spaces; `v` itself when no word is left | `in_review` → `In Review`, `userID` → `User ID`, `!!` → `!!` |
 | `replace(v)` | sqlc's `EnumReplace`: `-`, `/`, `:` and `_` become `_`; other ASCII letters and digits stay; everything else goes | `cash:on:delivery` → `cash_on_delivery`, `café` → `caf` |
 | `structName(s)` | sqlc's `StructName` with `initialisms: [id]`, for an ASCII `s`: every character that isn't an ASCII letter or digit becomes `_`; split on `_`; a part equal to `id` becomes `ID`, any other gets its first character upper-cased if it is a letter; join; prefix `_` if the result starts with a digit | `id_kind` → `IDKind`, `2fa_method` → `_2faMethod` |
@@ -897,8 +950,11 @@ the duplicate variable (§6).
 | Enum `e`, value `v` | `enum.<e>.<v>` | `enum.<e>.<v>` | `L10n` + the constant |
 | Table or view `t` | `table.<t>` | `table.<t>` | `L10n<T>` |
 | Its column `c` | `table.<t>.<T>_<C>` | `table.<t>.<c>` | `L10n<T>_<C>` |
+| Report `q` (A10), and its column `c` | a table's and its column's, with `snake(q)` as `<t>` | the same | the same |
 
-where `<T>` is `zpPascal(strip(t))` and `<C>` is `zpPascal(strip(c))`.
+where `<T>` is `zpPascal(strip(t))` and `<C>` is `zpPascal(strip(c))`. A
+report's column `c` is the name it has in the query's result. Every column
+has a label, one the set leaves out too, as a view's has.
 `<e>`, `<v>`, `<t>` and `<c>` are the names in SQL, unchanged. Examples,
 with `table_prefix: app_`:
 
@@ -907,6 +963,8 @@ with `table_prefix: app_`:
 | `payment_method` value `pay_pal` at index 4, after `pay-pal` at index 3 | `enum.payment_method.pay_pal` | same | `L10nPaymentMethodValue4` |
 | `app_order.customer_id` | `table.app_order.Order_CustomerId` | `table.app_order.customer_id` | `L10nOrder_CustomerId` |
 | `app_order.app_ref` | `table.app_order.Order_Ref` | `table.app_order.app_ref` | `L10nOrder_Ref` |
+| the query `RevenueReport` (A10) | `table.revenue_report` | same | `L10nRevenueReport` |
+| its column `fees` | `table.revenue_report.RevenueReport_Fees` | `table.revenue_report.fees` | `L10nRevenueReport_Fees` |
 
 `zpPascal` isn't sqlc's naming: `customer_id` gives `CustomerId` where
 sqlc's field is `CustomerID`. It is what zp's keys were made with. The
@@ -918,6 +976,7 @@ fixture ([testdata](../testdata/README.md)) covers every rule.
 |-------|------|
 | Enum value | `readableValue(v)` (A5): `v` split at `.`, `_` and `-`, and where lower case turns to upper (a run of capitals stays one word: a capital followed by a lower-case letter starts a new word), each word's first letter upper-cased if it is an ASCII letter, joined with spaces; the value itself when that leaves no word, so an empty value keeps an empty text |
 | Table, view, column | Its SQL comment with white space trimmed from both ends; if that leaves nothing, `readable(strip(name))`. White space is `\t`, `\n`, `\v`, `\f`, `\r`, U+0085 and the Unicode categories `Zs`, `Zl` and `Zp`, as the regular expression `[\t\n\v\f\r\x{85}\p{Z}]` |
+| Report and its columns (A10) | `readable(strip(name))`: `RevenueReport` is `Revenue Report`. The query's comment isn't used: it is sqlc's doc comment for the Go method, written for the app's developers. sqlc's request carries no comment for a query's column |
 
 Examples of an enum value's text: `in_review` → `In Review`,
 `credit-card` → `Credit Card`, `bank/transfer` → `Bank/transfer`,
@@ -960,8 +1019,27 @@ ends in `_view`:
 | Two `_view` relations with one `<Type>` | `models: views "id_view" and "ID_view" both give sqlc the Go type "IDView"` |
 | A query whose name, as written, is a method `List<Type>` | `models: query "ListOrderSummaryView" clashes with the listing method of view "order_summary_view"` |
 | An enum whose `structName` is `Listings`, the type sqlc would then declare (a query named `Listings` gives a method and the constant `listings`, which don't clash) | `models: enum "listings" gives sqlc the Go name "Listings", which views declares` |
-| A query whose sqlc constant (its name with the first letter lower-cased) hides a name the views file uses: `listing`, `column` (A4), `context`, `append`, `len`, `nil`, `int64`, `string` or `error` | `models: query "Listing" gives sqlc the constant "listing", which hides a name the views file uses` |
-| A view's column set `<Type>Columns` (A4) is already a query's, a relation's or an enum's Go name | `models: view "order_view": its column set "OrderViewColumns" is already a query's, a relation's or an enum's Go name` |
+| A query whose sqlc constant (its name with the first letter lower-cased) hides a name the views file uses: `listing`, `column` (A4), `context`, `append`, `len`, `nil`, `int64`, `string`, `error` or `any` (A10) | `models: query "Listing" gives sqlc the constant "listing", which hides a name the views file uses` |
+| A view's column set `<Type>Columns` (A4) is already a query's, a relation's or an enum's Go name, or an enum constant's (A10) | `models: view "order_view": its column set "OrderViewColumns" is already a query's, a relation's or an enum's Go name` |
+
+Made by `views` only (A10), for a report. Each message names the query and
+ends with a way out that always works: `, or give the query a name that
+doesn't end in "Report"`. The other generators don't refuse, since an app
+may use them without `views`; `labels` then leaves the report's labels out.
+
+| Case | Example message |
+|------|-----------------|
+| The request's engine isn't `postgresql` | `models: query "FeesReport": a report's columns need PostgreSQL, and the request's engine is "mysql"; leave views out of the generators…` |
+| A query's name that isn't ASCII letters, digits and `_`, or starts with a digit, or has nothing left after `table_prefix` | `models: query "CaféReport": a report's name has only ASCII letters, digits and _, and starts with no digit; rename it…` |
+| A `sqlc.embed`, whose field is a struct | `models: query "FeesReport": its row has a struct from sqlc.embed, not a column; select that table's columns by name…` |
+| No column, or one: sqlc then returns bare values | `models: query "FeesReport": it returns one column, so sqlc gives it a bare value and no row type; select a second column…` |
+| A column with no name | `models: query "FeesReport": its column 2 has no name; name it with AS…` |
+| A column whose name isn't printable ASCII, or whose `structName` or `<C>` isn't a Go identifier | `models: query "FeesReport": its column "Total (EGP)" gives no Go identifier; name it with AS, in letters, digits and _…` |
+| Two columns with one field | `models: query "FeesReport": its columns "count" and "count" both give the field "Count"; name them apart with AS…` |
+| The set's name `<Query>Columns` is already the Go name of a query or its constant, a relation, or an enum, its `Null` type or one of its constants | `models: query "FeesReport": its column set "FeesReportColumns" is already a query's, a relation's or an enum's Go name; rename one…` |
+| The columns are exactly a table's but for a null or a type, so sqlc's Go options (which models can't see) decide whether it reuses the table's struct: an outer join, or `coalesce(fee, 0) AS fee` | `models: query "FeesReport": whether sqlc returns table "days"'s struct or "FeesReportRow" depends on its Go options, which models can't see; add a column or rename one with AS…` |
+| A label with the key, the path or the variable of another: a table or view `fees_report`, another report, an enum's value | `models: table "fees_report" and query "FeesReport" both give the key "table.fees_report"; rename one…` |
+| A query whose constant hides a name the file uses. With no `_view` relation those are `column` and `any` | `models: query "Any" gives sqlc the constant "any", which hides a name the views file uses` |
 
 Made by `enums` only (A5), and only when the default schema has an enum:
 
@@ -1020,7 +1098,14 @@ a refusal, or a method nothing calls; never in a wrong key.
 | An enum whose array PostgreSQL didn't name `_<enum>` (a name of 63 bytes, or a clash) (A5) | `RegisterTypes` fails on connect, from pgx's `LoadTypes` |
 | A function `RegisterTypes` of the app's own in the package, or a table whose sqlc type, made singular, is `RegisterTypes` (A5) | `RegisterTypes redeclared` |
 | `pgx` with pgx older than v5.7.0 (A5) | `conn.LoadTypes undefined` |
-| `views` without `labels` and i18n's `labels`, or without `enums` for a view with an enum column (A4) | `undefined: L10n…` or `undefined: All<Type>Options` |
+| `views` without `labels` and i18n's `labels`, or without `enums` for a view or a report with an enum column (A4, A10) | `undefined: L10n…` or `undefined: All<Type>Options` |
+| (A10) A sum in a report that isn't cast | sqlc types it `int64`, so the set's column is an Integer; the query fails on a fraction or a null, `cannot scan NULL into *int64`. Cast it: `sum(total)::numeric` |
+| (A10) A cast sum that is null, with an override whose Go type can't hold a null (`decimal.Decimal`): sqlc takes every cast for NOT NULL | The query fails when a group has no value. Write `coalesce(sum(total), 0)::numeric`. With sqlc's default, `pgtype.Numeric`, the column is `Null` |
+| (A10) `emit_exact_table_names`, `inflection_exclude_table_names` or `rename`, or a null and a not-null override with one Go type, for a report whose columns are exactly a table's | The set has the wrong row type: `undefined: <Type>`, or a compile error where the rows are used |
+| (A10) `emit_result_struct_pointers: true` | sqlc returns `[]*<Query>Row`, and the set reads a `<Query>Row`: pass `*row` |
+| (A10) A `<Query>Columns` of the app's own in the package | `<Query>Columns redeclared`: delete the hand-written one |
+| (A10) `labels` without `views` | The reports' labels are written, and nothing uses them |
+| (A10) A `"char"` column (PostgreSQL's one-byte type, not `char(n)`) in a `_view` relation or a report, with no override | sqlc gives the field `interface{}`, and `column.Field` panics when the models package is initialized. Cast it to `text` |
 
 ## 8. Testing an app
 
@@ -1446,3 +1531,46 @@ for an app that doesn't import it, and models' root module is unchanged.
 | C5 | The lock | A helper, `Lock`, plus guidance | Guidance only |
 | C6 | Periods | Day and month, by `Span` and `Calendar` | Weeks and rolling windows now |
 | C7 | The table | `counters` | `counter_values` |
+
+### A10. Column sets for reports (2026-12-22, unreleased)
+
+> **Approved by epistemer on 2026-12-22, additive.** The design is
+> [ADR 0011](adr/0011-column-sets-for-reports.md). §0, §2, §4, §4.3, §5, §6
+> and §7 state it.
+
+A `:many` query whose name ends in `Report` gets `<Query>Columns` in the
+views file, the same shape as a view's column set, and labels as if it were
+a relation named after it in snake case. It gets no listing. There is no
+new parameter. An app with no such query gets the same bytes as before.
+
+**Upgrading an app that already has such a query.** What was a plain query
+becomes a report the next time genx runs:
+
+- `labels` writes a title and a label per column for it, so i18n declares
+  `L10n<T>…` variables, and the app's translators see new keys. This happens
+  whether or not the app uses `views`.
+- With `views`, the views file declares `<Query>Columns`. An app that had no
+  views file gets one.
+- With `views`, a query that §6 refuses **stops a run that worked before**:
+  most likely one that returns a single column, has an unnamed or repeated
+  column, uses `sqlc.embed`, or shares its name with a table or view (the
+  query `FeesReport` over a view `fees_report`). genx then writes none of
+  models' files, and the message names the query and what to change. A name that doesn't end in
+  `Report` always works, and costs one rename in Go.
+- A build can also break after a run that passes: the app declares the same
+  `<Query>Columns` in its models package, uses `views` without `labels` or
+  `enums`, or the query selects a column whose override `column.Field` can't
+  read, which panics when the package is initialized (§7).
+
+Decided while building it, by Claude as owner; each can be overturned:
+
+- **The refusals are `views`' own.** §4's shared checks would stop an app
+  that uses only `labels` and `enums` for a query it never asked to be a
+  report. So `labels` leaves out the labels of a report `views` refuses.
+- **The query's comment isn't its title** (§5.3).
+- **The row's type is refused when only sqlc's Go options decide it** (§6).
+
+Two gaps in A4 and A5 came up and are closed, each for views and reports,
+and each only for an app whose generated code didn't compile: a query named
+`Any` hid the `any` of A5's getters, and an enum constant could already have
+a column set's name.
