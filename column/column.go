@@ -51,10 +51,10 @@ type Value struct {
 	Enum option.SelectOption // Enum
 }
 
-// Column is one column of a relation whose rows are R.
+// Column is one column of rows R: a relation's, or a program's own ([Of]).
 type Column[R any] struct {
-	Name    string                // its SQL name
-	Label   i18n.TKer             // table.<relation>.<Field>, the label models generates
+	Name    string                // its SQL name, or its label's key from Of
+	Label   i18n.TKer             // table.<relation>.<Field>, the label models generates, or Of's
 	Kind    Kind                  //
 	Options []option.SelectOption // an enum's, in schema order
 	Get     func(R) Value

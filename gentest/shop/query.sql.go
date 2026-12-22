@@ -7,6 +7,8 @@ package shop
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const getOrder = `-- name: GetOrder :one
@@ -24,6 +26,103 @@ func (q *Queries) GetOrder(ctx context.Context, id int64) (ShopOrder, error) {
 		&i.ShopRef,
 		&i.AddressLine2,
 	)
+	return i, err
+}
+
+const kindsReport = `-- name: KindsReport :many
+SELECT k.day, k.name, k.note, k.ref, k.state, k.price, k.active, k.at, k.seen,
+  count(*) AS lines,
+  sum(k.small) AS units,
+  sum(k.id)::numeric AS ids,
+  sum(k.price)::numeric AS total,
+  coalesce(sum(k.price), 0)::numeric AS shop_paid,
+  avg(k.score) AS score,
+  max(k.at) AS latest
+FROM shop_kinds_view k
+WHERE k.day BETWEEN $1 AND $2
+GROUP BY k.day, k.name, k.note, k.ref, k.state, k.price, k.active, k.at, k.seen
+ORDER BY k.day, k.name
+`
+
+type KindsReportParams struct {
+	FirstDay pgtype.Date
+	LastDay  pgtype.Date
+}
+
+type KindsReportRow struct {
+	Day      pgtype.Date
+	Name     string
+	Note     pgtype.Text
+	Ref      pgtype.UUID
+	State    NullOrderStatus
+	Price    pgtype.Numeric
+	Active   pgtype.Bool
+	At       pgtype.Timestamp
+	Seen     pgtype.Timestamptz
+	Lines    int64
+	Units    int64
+	Ids      pgtype.Numeric
+	Total    pgtype.Numeric
+	ShopPaid pgtype.Numeric
+	Score    float64
+	Latest   interface{}
+}
+
+// A report (interface §4.3, A10) of every kind, null and not. sqlc types
+// sum() as bigint and max() as anyarray, so a sum of prices is cast, and
+// latest, which isn't, is left out of the column set. total is null for a
+// group with no price.
+func (q *Queries) KindsReport(ctx context.Context, arg KindsReportParams) ([]KindsReportRow, error) {
+	rows, err := q.db.Query(ctx, kindsReport, arg.FirstDay, arg.LastDay)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []KindsReportRow
+	for rows.Next() {
+		var i KindsReportRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.Name,
+			&i.Note,
+			&i.Ref,
+			&i.State,
+			&i.Price,
+			&i.Active,
+			&i.At,
+			&i.Seen,
+			&i.Lines,
+			&i.Units,
+			&i.Ids,
+			&i.Total,
+			&i.ShopPaid,
+			&i.Score,
+			&i.Latest,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const latestReport = `-- name: LatestReport :one
+SELECT id, status FROM shop_order ORDER BY id DESC LIMIT 1
+`
+
+type LatestReportRow struct {
+	ID     int64
+	Status OrderStatus
+}
+
+// Not a report: one row.
+func (q *Queries) LatestReport(ctx context.Context) (LatestReportRow, error) {
+	row := q.db.QueryRow(ctx, latestReport)
+	var i LatestReportRow
+	err := row.Scan(&i.ID, &i.Status)
 	return i, err
 }
 
@@ -57,6 +156,31 @@ SELECT id, status, lines FROM shop_order_summary
 
 func (q *Queries) OrderSummaries(ctx context.Context) ([]ShopOrderSummary, error) {
 	rows, err := q.db.Query(ctx, orderSummaries)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ShopOrderSummary
+	for rows.Next() {
+		var i ShopOrderSummary
+		if err := rows.Scan(&i.ID, &i.Status, &i.Lines); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const orderSummaryReport = `-- name: OrderSummaryReport :many
+SELECT id, status, lines FROM shop_order_summary WHERE id >= $1 ORDER BY id
+`
+
+// A report of exactly a view's columns: sqlc returns the view's own struct.
+func (q *Queries) OrderSummaryReport(ctx context.Context, firstID int64) ([]ShopOrderSummary, error) {
+	rows, err := q.db.Query(ctx, orderSummaryReport, firstID)
 	if err != nil {
 		return nil, err
 	}

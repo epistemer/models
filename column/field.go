@@ -63,17 +63,23 @@ func Field[R any](k Kind, field func(R) any) func(R) Value {
 
 // Of declares a column of rows that no view has: what a program worked out
 // or another system answered (A11). The label's key is its name, and what get
-// returns gives its kind: a string is Text, an integer Integer, a float
-// Number, a bool Bool, a time.Time Time and an [option.SelectOption] Enum, by
-// their underlying types, or a pointer to one. A nil pointer, a nil option and
-// a zero time are null.
+// returns gives its kind. A type that is an [option.SelectOption] is Enum.
+// Otherwise a time.Time is Time, and a string is Text, an integer Integer, a
+// float Number and a bool Bool, named or not; a named one is read as it is
+// stored, without its Value method if it is a [driver.Valuer]. A pointer to
+// any of these is read too. A nil pointer, a nil option and a zero time are
+// null.
 //
 // Rows that a table has are a view's, whose columns models generates. Of
-// panics where it is declared: on a label with no key, and on a type of no
-// kind.
+// panics where it is declared: on a label with no key, on no getter, and on a
+// type of no kind. uint and uint64 have none, since their values may not fit
+// [Value]'s Int: convert them.
 func Of[R, T any](label i18n.TKer, get func(R) T) Column[R] {
 	if label == nil || label.K() == "" {
 		panic("column: Of needs a label with a key, which names the column")
+	}
+	if get == nil {
+		panic(fmt.Sprintf("column: Of needs a function that reads %s", label.K()))
 	}
 	c := Column[R]{Name: label.K(), Label: label}
 	ft := reflect.TypeFor[T]()
@@ -88,22 +94,32 @@ func Of[R, T any](label i18n.TKer, get func(R) T) Column[R] {
 		}
 		return c
 	}
-	c.Kind = kindOf(ft)
-	read := Field(c.Kind, func(t T) any { return t })
+	pointer := ft.Kind() == reflect.Pointer
+	t := ft
+	if pointer {
+		t = ft.Elem()
+	}
+	c.Kind = kindOf(t, ft)
+	read := basicReader(c.Kind, t, ft)
 	c.Get = func(r R) Value {
-		v := read(get(r))
-		v.Null = v.Null || c.Kind == Time && v.Time.IsZero()
+		rv := reflect.ValueOf(get(r))
+		if pointer {
+			if rv.IsNil() {
+				return Value{Null: true}
+			}
+			rv = rv.Elem()
+		}
+		v := read(rv)
+		if c.Kind == Time && v.Time.IsZero() {
+			return Value{Null: true}
+		}
 		return v
 	}
 	return c
 }
 
-// kindOf is the kind that a Go type's values have.
-func kindOf(ft reflect.Type) Kind {
-	t := ft
-	if t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
+// kindOf is the kind that the values of t have, which ft is or points to.
+func kindOf(t, ft reflect.Type) Kind {
 	if t == timeType {
 		return Time
 	}
@@ -111,8 +127,10 @@ func kindOf(ft reflect.Type) Kind {
 	case reflect.String:
 		return Text
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		reflect.Uint8, reflect.Uint16, reflect.Uint32:
 		return Integer
+	case reflect.Uint, reflect.Uint64:
+		panic(fmt.Sprintf("column: Of can't read a %s, whose values may not fit an int64: convert it", ft))
 	case reflect.Float32, reflect.Float64:
 		return Number
 	case reflect.Bool:
@@ -227,7 +245,11 @@ func resolveReflectReader(k Kind, ft, fieldType reflect.Type) func(reflect.Value
 			return finishValuer(k, fieldType, res, err)
 		}
 	}
+	return basicReader(k, ft, fieldType)
+}
 
+// basicReader reads a time.Time, or a value by its underlying type.
+func basicReader(k Kind, ft, fieldType reflect.Type) func(reflect.Value) Value {
 	if ft == timeType {
 		if k != Date && k != Time {
 			panicUnsupported(k, fieldType)
