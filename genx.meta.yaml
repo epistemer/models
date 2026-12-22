@@ -215,11 +215,12 @@ defs: |
        left: [$set[] | select(.left != null) | "\(.name) (\(.left))"]};
 
   # set_taken: whether a column set's name is already a Go name of sqlc's:
-  # a query's, a relation's, an enum's or one of its constants. The input is
-  # the default schema.
+  # a query's or its constant's, a relation's, an enum's, its Null type's or
+  # one of its constants. The input is the default schema.
   def set_taken($set; $queries):
-    ($set | IN($queries[])) or IN($set; .tables[]?.rel.name | view_type)
-    or IN($set; .enums[]? | .name as $e | ($e | struct_name), (constants($e)[] | .const));
+    IN($set; $queries[] | ., (.[0:1] | ascii_downcase) + .[1:])
+    or IN($set; .tables[]?.rel.name | view_type)
+    or IN($set; .enums[]? | .name as $e | ($e | struct_name | ., "Null" + .), (constants($e)[] | .const));
 
   # --- Reports (§4.3, A10): :many queries whose name ends in Report --------
 
@@ -241,7 +242,7 @@ defs: |
     def sql: ((.type.schema // "") as $n | (if $n != "" then $n + "." else "" end) + (.type.name // ""));
     def nn: (.not_null // false) or (.is_array // false);
     def dims: if (.is_array // false) then (.array_dims // 0) else -1 end;
-    def null_differs: (.type.name // "") | sub("^pg_catalog\\."; "")
+    def null_differs: sql_type($s.name)
       | IN("text", "varchar", "bpchar", "citext", "name",
            "int2", "smallint", "smallserial", "serial2", "int4", "integer", "int",
            "serial", "serial4", "int8", "bigint", "bigserial", "serial8",
@@ -261,7 +262,7 @@ defs: |
                  or ((.q | sql) == (.t | sql) and (.q | nn) != (.t | nn) and (.q | null_differs)))
           then $row
           elif all($pairs[]; (.q | sql) == (.t | sql) and (.q | nn) == (.t | nn)
-                   and (.q.original_name // .q.name) == .t.name)
+                   and (.q | [.original_name, .name] | map(select((. // "") != ""))[0]) == .t.name)
                and ($t | test("[^\\x20-\\x7E]") | not)
           then ($t | singular | struct_name)
           else null end
@@ -283,8 +284,8 @@ defs: |
       def bad_name: test("[^\\x20-\\x7E]") or struct_name == "" or (strip($p.prefix) | zp_pascal | go_name_part_ok | not);
       if $engine != "postgresql"
       then problem("a report's columns need PostgreSQL, and the request's engine is \($engine | tojson)"; "leave views out of the generators")
-      elif ($n | test("[^\\x00-\\x7F]"))
-      then problem("a report's name has only ASCII letters, digits and _"; "rename it")
+      elif ($n | test("^[A-Za-z_][A-Za-z0-9_]*$") | not)
+      then problem("a report's name has only ASCII letters, digits and _, and starts with no digit"; "rename it")
       elif $T == ""
       then problem("nothing is left of its name, \($rel | tojson) in snake case, after table_prefix"; "rename it")
       elif any($cols[]; .embed_table != null)

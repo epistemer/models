@@ -769,6 +769,24 @@ func TestReportRowType(t *testing.T) {
 	}
 }
 
+// TestReportRowTypeOfOddRequests: what a request may hold that sqlc v1.29.0
+// wasn't seen to write: no original_name, and an enum's type with its schema.
+func TestReportRowTypeOfOddRequests(t *testing.T) {
+	status := col{name: "status", typ: "public.order_status", notNull: true}
+	joined := []col{{name: "day", typ: "date", table: "days"}, {name: "status", typ: "public.order_status", table: "days"}}
+	same := []col{{name: "day", typ: "date", notNull: true, table: "days"}, {name: "status", typ: "public.order_status", notNull: true, table: "days"}}
+	for _, c := range []struct{ name, query, want string }{
+		{"no original_name", strings.NewReplacer(`"original_name": "day"`, `"original_name": ""`, `"original_name": "status"`, `"original_name": ""`).Replace(query("FeesReport", ":many", same...)), "Day"},
+		{"an outer join of an enum", query("FeesReport", ":many", joined...), "FeesReportRow"},
+	} {
+		in := request(t, "public", public(typedTable("days", day, status), enum("order_status", "paid")), c.query)
+		views := string(only(t, render(t, "views", nil, in), "models/zz_models_views.go"))
+		if !strings.Contains(views, "column.Column["+c.want+"]{") {
+			t.Errorf("%s: the rows aren't %s:\n%s", c.name, c.want, views)
+		}
+	}
+}
+
 // TestReportRefusals: the reports views refuses (§6, A10). labels and enums
 // don't, since an app may use them without views: labels leaves the report's
 // labels out.
@@ -787,7 +805,11 @@ func TestReportRefusals(t *testing.T) {
 		{name: "another engine", engine: "mysql", tables: note, query: query("FeesReport", ":many", day, total),
 			want: `models: query "FeesReport": a report's columns need PostgreSQL, and the request's engine is "mysql"; leave views out of the generators` + orRename},
 		{name: "a name outside ASCII", tables: note, query: query("CaféReport", ":many", day, total),
-			want: `models: query "CaféReport": a report's name has only ASCII letters, digits and _; rename it` + orRename},
+			want: `models: query "CaféReport": a report's name has only ASCII letters, digits and _, and starts with no digit; rename it` + orRename},
+		{name: "a name that starts with a digit", tables: note, query: query("2FeesReport", ":many", day, total),
+			want: `models: query "2FeesReport": a report's name has only ASCII letters, digits and _, and starts with no digit; rename it` + orRename},
+		{name: "a name with a hyphen", tables: note, query: query("Daily-FeesReport", ":many", day, total),
+			want: `models: query "Daily-FeesReport": a report's name has only ASCII letters, digits and _, and starts with no digit; rename it` + orRename},
 		{name: "a name that is the prefix", tables: note, prefix: "fees_report", query: query("FeesReport", ":many", day, total),
 			want: `models: query "FeesReport": nothing is left of its name, "fees_report" in snake case, after table_prefix; rename it` + orRename},
 		{name: "an embedded struct", tables: note, query: embed,
@@ -814,6 +836,10 @@ func TestReportRefusals(t *testing.T) {
 			want: `models: query "FeesReport": its column set "FeesReportColumns" is already a query's, a relation's or an enum's Go name; rename one` + orRename},
 		{name: "an enum's constant named like the set", tables: note, enums: enum("fees", "report_columns"), query: query("FeesReport", ":many", day, total),
 			want: `models: query "FeesReport": its column set "FeesReportColumns" is already a query's, a relation's or an enum's Go name; rename one` + orRename},
+		{name: "an enum's Null type named like the set", tables: note, enums: enum("fees_report_columns", "a"), query: query("NullFeesReport", ":many", day, total),
+			want: `models: query "NullFeesReport": its column set "NullFeesReportColumns" is already a query's, a relation's or an enum's Go name; rename one` + orRename},
+		{name: "a query's constant named like the set", tables: note, query: query("feesReport", ":many", day, total) + ", " + query("FeesReportColumns", ":one", day),
+			want: `models: query "feesReport": its column set "feesReportColumns" is already a query's, a relation's or an enum's Go name; rename one` + orRename},
 		{name: "a table named like the report", tables: table("fees_report", "id"), query: query("FeesReport", ":many", day, total),
 			want: `models: table "fees_report" and query "FeesReport" both give the key "table.fees_report"; rename one` + orRename},
 		{name: "a table with its variable", tables: table("app_fees_report", "id"), prefix: "app_", query: query("FeesReport", ":many", day, total),
@@ -841,7 +867,7 @@ func TestReportRefusals(t *testing.T) {
 				t.Errorf("message:\n%s\nwant it to contain:\n%s", f.msg, c.want)
 			}
 			render(t, "enums", params, in)
-			if !strings.Contains(c.want, "FeesReport") && !strings.Contains(c.want, "CaféReport") {
+			if !strings.Contains(c.want, "eesReport") && !strings.Contains(c.want, "CaféReport") {
 				return // the report itself is fine
 			}
 			without := engineRequest(t, engine, "public", public(c.tables, c.enums), "")

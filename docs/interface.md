@@ -170,7 +170,7 @@ Declared in models' metafile and set on its `use` entry (genx A4).
 | `pgx` | the one `sqlc.request/v1` file | `<dir>/zz_<package>_pgx.go` (A5) |
 
 With no request, neither writes anything. When the default schema gives no
-label at all (no table or view, and no enum value), `labels` writes
+label at all (no table or view, no enum value and no report), `labels` writes
 nothing; with no enum type, `enums` and `pgx` write nothing; with no relation whose name
 ends in `_view` and no report (§4.3), `views` writes nothing. Nothing empty is ever
 written, because i18n would turn an empty labels file into Go with an
@@ -1030,13 +1030,13 @@ may use them without `views`; `labels` then leaves the report's labels out.
 | Case | Example message |
 |------|-----------------|
 | The request's engine isn't `postgresql` | `models: query "FeesReport": a report's columns need PostgreSQL, and the request's engine is "mysql"; leave views out of the generators…` |
-| A query's name with a character outside ASCII, or with nothing left after `table_prefix` | `models: query "CaféReport": a report's name has only ASCII letters, digits and _; rename it…` |
+| A query's name that isn't ASCII letters, digits and `_`, or starts with a digit, or has nothing left after `table_prefix` | `models: query "CaféReport": a report's name has only ASCII letters, digits and _, and starts with no digit; rename it…` |
 | A `sqlc.embed`, whose field is a struct | `models: query "FeesReport": its row has a struct from sqlc.embed, not a column; select that table's columns by name…` |
 | No column, or one: sqlc then returns bare values | `models: query "FeesReport": it returns one column, so sqlc gives it a bare value and no row type; select a second column…` |
 | A column with no name | `models: query "FeesReport": its column 2 has no name; name it with AS…` |
 | A column whose name isn't printable ASCII, or whose `structName` or `<C>` isn't a Go identifier | `models: query "FeesReport": its column "Total (EGP)" gives no Go identifier; name it with AS, in letters, digits and _…` |
 | Two columns with one field | `models: query "FeesReport": its columns "count" and "count" both give the field "Count"; name them apart with AS…` |
-| The set's name `<Query>Columns` is already a query's, a relation's, an enum's or an enum constant's Go name | `models: query "FeesReport": its column set "FeesReportColumns" is already a query's, a relation's or an enum's Go name; rename one…` |
+| The set's name `<Query>Columns` is already the Go name of a query or its constant, a relation, or an enum, its `Null` type or one of its constants | `models: query "FeesReport": its column set "FeesReportColumns" is already a query's, a relation's or an enum's Go name; rename one…` |
 | The columns are exactly a table's but for a null or a type, so sqlc's Go options (which models can't see) decide whether it reuses the table's struct: an outer join, or `coalesce(fee, 0) AS fee` | `models: query "FeesReport": whether sqlc returns table "days"'s struct or "FeesReportRow" depends on its Go options, which models can't see; add a column or rename one with AS…` |
 | A label with the key, the path or the variable of another: a table or view `fees_report`, another report, an enum's value | `models: table "fees_report" and query "FeesReport" both give the key "table.fees_report"; rename one…` |
 | A query whose constant hides a name the file uses. With no `_view` relation those are `column` and `any` | `models: query "Any" gives sqlc the constant "any", which hides a name the views file uses` |

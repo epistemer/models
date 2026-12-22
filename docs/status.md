@@ -33,6 +33,15 @@ taken for you, what's next, and what's waiting on you.
   - An enum's constant could have the name of a view's column set. A4 checked
     queries, relations and enum types, not constants. One function now checks
     all four, for views and reports, with a test for each.
+- **Fixed in review, before it merged:** a set could still take the name of an
+  enum's `Null` type or of a query's constant (`feesReport` beside
+  `FeesReportColumns`), and the code didn't compile; a request with an empty
+  `original_name`, or an enum typed with its schema, had its report refused; and
+  a name with a digit first or a hyphen passed, though sqlc itself takes
+  neither. How it got in: the list of sqlc's Go names was written from the
+  types an app uses, not from everything sqlc declares. Why nothing caught it:
+  every fixture's names begin with a capital, and the requests are those one
+  version of sqlc wrote. Each case has a test that fails without its fix.
 - **One bug found and not fixed:** a `"char"` column (PostgreSQL's one-byte
   type) in a `_view` relation panics when the models package is initialized,
   since A5: models reads it as Text and sqlc gives it `interface{}`. Leaving it
