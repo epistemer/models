@@ -5,11 +5,16 @@ import (
 	"fmt"
 	"reflect"
 	"time"
+
+	"github.com/epistemer/i18n"
+
+	"github.com/epistemer/models/option"
 )
 
 var (
 	valuerType = reflect.TypeFor[driver.Valuer]()
 	timeType   = reflect.TypeFor[time.Time]()
+	optionType = reflect.TypeFor[option.SelectOption]()
 
 	stringType  = reflect.TypeFor[string]()
 	pStringType = reflect.TypeFor[*string]()
@@ -54,6 +59,66 @@ func Field[R any](k Kind, field func(R) any) func(R) Value {
 	return func(r R) Value {
 		return reader(reflect.ValueOf(field(r)))
 	}
+}
+
+// Of declares a column of rows that no view has: what a program worked out
+// or another system answered (A11). The label's key is its name, and what get
+// returns gives its kind: a string is Text, an integer Integer, a float
+// Number, a bool Bool, a time.Time Time and an [option.SelectOption] Enum, by
+// their underlying types, or a pointer to one. A nil pointer, a nil option and
+// a zero time are null.
+//
+// Rows that a table has are a view's, whose columns models generates. Of
+// panics where it is declared: on a label with no key, and on a type of no
+// kind.
+func Of[R, T any](label i18n.TKer, get func(R) T) Column[R] {
+	if label == nil || label.K() == "" {
+		panic("column: Of needs a label with a key, which names the column")
+	}
+	c := Column[R]{Name: label.K(), Label: label}
+	ft := reflect.TypeFor[T]()
+	if ft.Implements(optionType) {
+		c.Kind = Enum
+		c.Get = func(r R) Value {
+			o, ok := any(get(r)).(option.SelectOption)
+			if v := reflect.ValueOf(o); !ok || v.Kind() == reflect.Pointer && v.IsNil() {
+				return Value{Null: true}
+			}
+			return Value{Enum: o}
+		}
+		return c
+	}
+	c.Kind = kindOf(ft)
+	read := Field(c.Kind, func(t T) any { return t })
+	c.Get = func(r R) Value {
+		v := read(get(r))
+		v.Null = v.Null || c.Kind == Time && v.Time.IsZero()
+		return v
+	}
+	return c
+}
+
+// kindOf is the kind that a Go type's values have.
+func kindOf(ft reflect.Type) Kind {
+	t := ft
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t == timeType {
+		return Time
+	}
+	switch t.Kind() {
+	case reflect.String:
+		return Text
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return Integer
+	case reflect.Float32, reflect.Float64:
+		return Number
+	case reflect.Bool:
+		return Bool
+	}
+	panic(fmt.Sprintf("column: Of can't tell the kind of a %s", ft))
 }
 
 func resolveFastPath[R any](k Kind, ft reflect.Type, field func(R) any) (func(R) Value, bool) {

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`column.Of`** declares a column of rows that no view has, in one line: the
+  label's key is its name, and what the function returns gives its kind
+  (amendment A11).
+
 ## migrate/v0.8.1 (2026-12-14)
 
 ### Fixed

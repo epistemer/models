@@ -276,7 +276,11 @@ v := c.Note.Get(row) // column.Value{Null, Text, Int, Num, Bool, Time, Enum}
   `Text` "infinity" or "-infinity". `date` is midnight UTC. `interval`
   takes no kind, even as `time.Duration`.
 - A column holds what the schema knows; searchable, sortable, filter are
-  the table package's (ui's `tables.Col`). Build one by hand for a test.
+  the table package's (ui's `tables.Col`).
+- Rows that no view has (a worked-out price's steps, an import's answer):
+  `column.Of(l10nStep, func(s Step) string { return s.Name })` (after v0.7.0).
+  The label's key is the name and the returned type the kind; a nil pointer, a
+  nil option and a zero time are null. Rows to search or sort are a view's.
 - An `overrides` entry on an enum column or enum type breaks the enum
   getter (compile error); everything else sqlc generates is read.
 

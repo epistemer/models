@@ -1,7 +1,7 @@
 # models — Developer Interface (v1, locked)
 
 > Status: **locked by epistemer on 2026-11-14** (roadmap M1.5). Any change
-> needs an amendment, recorded in §11 (A1–A9). This document covers what
+> needs an amendment, recorded in §11 (A1–A11). This document covers what
 > an app writes and what it gets back; why it is so is in
 > [ADR 0001](adr/0001-models-on-sqlc.md), [ADR 0002](adr/0002-spike-s1-zp-labels.md)
 > and, for `views`, [ADR 0005](adr/0005-view-listings.md),
@@ -559,6 +559,11 @@ func Infinite(sign int8) Value    // an infinite date or time, for generated get
 // generated column sets (A5). It calls field once, on R's zero value, to
 // learn the field's type, and panics there if k can't read that type.
 func Field[R any](k Kind, field func(R) any) func(R) Value
+
+// Of declares a column of rows that no view has: what a program worked out
+// or another system answered (A11). The label's key is its name, and what get
+// returns gives its kind.
+func Of[R, T any](label i18n.TKer, get func(R) T) Column[R]
 ```
 
 What `Field` reads, for the field's type (A5, [ADR 0008](adr/0008-column-sets-read-any-field.md)):
@@ -1446,3 +1451,25 @@ for an app that doesn't import it, and models' root module is unchanged.
 | C5 | The lock | A helper, `Lock`, plus guidance | Guidance only |
 | C6 | Periods | Day and month, by `Span` and `Calendar` | Weeks and rolling windows now |
 | C7 | The table | `counters` | `counter_values` |
+
+### A11. Columns of rows that no view has (2026-12-22)
+
+Decided by Claude as owner under neozp D19; epistemer can overturn any of it.
+Not in a release until epistemer has seen it.
+
+A view's columns are generated. Some tables show rows that no table keeps: the
+steps a price was worked out by, two versions compared, what a provider
+answered to an import. Until now each of their columns was a `Column` literal
+of five lines, whose kind was written twice (in `Kind` and in `Field`).
+
+```go
+var step = column.Of(l10nStep, func(s Step) string { return s.Name })
+```
+
+| | Choice | Taken | Alternative |
+|---|---|---|---|
+| O1 | Where it lives | `column`, so that every table package reads it like a generated one | ui's `tables` |
+| O2 | The name | The label's key, so nothing is written twice | A second argument |
+| O3 | The kind | From the type that `get` returns | An argument |
+| O4 | A zero `time.Time` | Null: Go rows have no other way to say "never" | The year 1 |
+| O5 | Searching and sorting such rows | Not here: a table over them shows them all (ui's `TableView.Rows`). Rows to search are a view's | A listing over a slice |

@@ -3,6 +3,14 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-22: columns of rows that no view has (A11)
+
+- **Landed:** `column.Of`, for tables whose rows a program works out. An app's
+  pages found it: 9 tables, each with its columns written out.
+- **Decided for you:** O1 to O5 in interface §11, A11. It waits for your look
+  before a release.
+- **Next:** your look, then the root module's next minor release.
+
 ## 2026-12-16: project skills for Claude and Gemini (docs and CI only)
 
 - **Asked by you:** "Add skills to the repos" (2026-12-16): the neozp skills
