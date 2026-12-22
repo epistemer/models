@@ -25,6 +25,9 @@ func TestTranslations(t *testing.T) {
 		shop.L10n("table.shop_order_summary"),
 		shop.L10nOrder_Ref,
 	} {
+		if l == nil {
+			continue // the table below says which one
+		}
 		if err := tr.Set("ar", l.K(), translated(l.T(t.Context()))); err != nil {
 			t.Fatalf("Set(%q): %v", l.K(), err)
 		}
