@@ -64,3 +64,6 @@ sql:
           # An app's own type over int8, by column.
           - column: "shop_kinds_view.id"
             go_type: {import: "github.com/epistemer/models/gentest/ids", type: "KindID"}
+          # An array that may hold nulls, which []string can't scan.
+          - column: "shop_kinds_view.tags"
+            go_type: {type: "string", pointer: true, slice: true}

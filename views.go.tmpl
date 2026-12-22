@@ -88,8 +88,15 @@ var {{.type}}Columns = struct {
 		Name:  {{printf "%q" .name}},
 		Label: {{.label}},
 		Kind:  column.{{.kind}},
+		{{- if .elem}}
+		Elem: column.{{.elem}},
+		{{- end}}
 		{{- if .enum}}
 		Options: All{{.enum}}Options(),
+		{{- end}}
+		{{- if .elem}}
+		Get: column.Each(column.{{.elem}}, func(r {{$type}}) any { return r.{{.field}} }),
+		{{- else if .enum}}
 		Get: func(r {{$type}}) column.Value {
 			{{- if .check}}
 			if !r.{{.field}}.Valid {

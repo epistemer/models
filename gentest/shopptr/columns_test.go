@@ -2,6 +2,7 @@ package shopptr_test
 
 import (
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -86,10 +87,10 @@ func TestBothConfigurations(t *testing.T) {
 	conn := connect(t)
 	ctx := t.Context()
 	if _, err := conn.Exec(ctx, `INSERT INTO shop_kinds_view
-	    (id, name, note, ref, small, medium, ratio, score, price, active, day, at, seen, span, state, tags, meta) VALUES
+	    (id, name, note, ref, small, medium, ratio, score, price, active, day, at, seen, span, state, tags, sizes, meta) VALUES
 	    (1, 'Bear', 'soft', '123e4567-e89b-12d3-a456-426614174000', 3, 40, 0.5, 9.25, 123.45, true,
-	     '2026-11-22', '2026-11-22 09:30', '2026-11-22 09:30+01', '90 minutes', 'paid', '{a,b}', '{"k": 1}'),
-	    (2, 'Owl', NULL, NULL, -1, NULL, NULL, -0.5, NULL, NULL, '1999-12-31', NULL, NULL, NULL, NULL, NULL, NULL)`); err != nil {
+	     '2026-11-22', '2026-11-22 09:30', '2026-11-22 09:30+01', '90 minutes', 'paid', '{a,b}', '{3,-4}', '{"k": 1}'),
+	    (2, 'Owl', NULL, NULL, -1, NULL, NULL, -0.5, NULL, NULL, '1999-12-31', NULL, NULL, NULL, NULL, NULL, '{}', NULL)`); err != nil {
 		t.Fatal(err)
 	}
 	q := listing.Query{Sort: []listing.Sort{{Column: "id"}}}
@@ -115,17 +116,46 @@ func TestBothConfigurations(t *testing.T) {
 		{dc.ID, pc.ID}, {dc.Name, pc.Name}, {dc.Note, pc.Note}, {dc.Ref, pc.Ref},
 		{dc.Small, pc.Small}, {dc.Medium, pc.Medium}, {dc.Ratio, pc.Ratio}, {dc.Score, pc.Score},
 		{dc.Price, pc.Price}, {dc.Active, pc.Active}, {dc.Day, pc.Day}, {dc.At, pc.At},
-		{dc.Seen, pc.Seen}, {dc.State, pc.State},
+		{dc.Seen, pc.Seen}, {dc.State, pc.State}, {dc.Tags, pc.Tags}, {dc.Sizes, pc.Sizes},
 	}
 	for i := range def {
 		for _, pr := range pairs {
 			dv, pv := pr.d.Get(def[i]), pr.p.Get(ptrs[i])
-			same := dv.Null == pv.Null && dv.Text == pv.Text && dv.Int == pv.Int &&
+			same := reflect.DeepEqual(dv.Many, pv.Many) && dv.Null == pv.Null && dv.Text == pv.Text && dv.Int == pv.Int &&
 				dv.Num == pv.Num && dv.Bool == pv.Bool && dv.Time.Equal(pv.Time) &&
 				(dv.Enum == nil) == (pv.Enum == nil) && (dv.Enum == nil || dv.Enum.Value() == pv.Enum.Value())
-			if !same || pr.d.Kind != pr.p.Kind || pr.d.Name != pr.p.Name {
+			if !same || pr.d.Kind != pr.p.Kind || pr.d.Elem != pr.p.Elem || pr.d.Name != pr.p.Name {
 				t.Errorf("row %d, %s: defaults %+v, pointers %+v", i, pr.d.Name, dv, pv)
 			}
 		}
+	}
+}
+
+// An array whose elements an override makes pointers may hold nulls: they
+// are left out of the value, and match no filter (A12).
+func TestNullElements(t *testing.T) {
+	conn := connect(t)
+	if _, err := conn.Exec(t.Context(), `INSERT INTO shop_kinds_view (id, name, small, score, day, tags) VALUES
+	    (1, 'Bear', 1, 1, '2026-11-22', '{a,NULL,b}'), (2, 'Owl', 1, 1, '2026-11-22', '{NULL}')`); err != nil {
+		t.Fatal(err)
+	}
+	c := shopptr.ShopKindsViewColumns
+	q := shopptr.New(conn)
+	rows, _, err := q.ListShopKindsView(t.Context(), listing.Query{Sort: []listing.Sort{{Column: c.ID.Name}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := c.Tags.Get(rows[0]); v.Null || len(v.Many) != 2 || v.Many[0].Text != "a" || v.Many[1].Text != "b" {
+		t.Errorf("tags %+v, want a and b", v)
+	}
+	if v := c.Tags.Get(rows[1]); v.Null || len(v.Many) != 0 {
+		t.Errorf("tags of nulls %+v, want none", v)
+	}
+	rows, total, err := q.ListShopKindsView(t.Context(), listing.Query{Filters: []listing.Filter{{Column: c.Tags.Name, Op: listing.Has, Value: "b"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].ID != 1 || total != 1 {
+		t.Errorf("%d rows of %d hold b, want row 1", len(rows), total)
 	}
 }

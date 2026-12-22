@@ -202,11 +202,20 @@ defs: |
   # for a type no kind takes, which the set leaves out. Every getter but an
   # enum's is column.Field, which reads whatever Go type sqlc gives the
   # field (A5); an enum's reads sqlc's <Type> or Null<Type>, which sqlc
-  # keeps with emit_pointers_for_null_types. $enums: the schema's enum names.
+  # keeps with emit_pointers_for_null_types. An array of text, integers or an
+  # enum is Many, read by column.Each (A12); an array of arrays, of uuid, of
+  # another type, or of "char" or a bare bpchar, whose values sqlc gives no Go
+  # type, is left out. $enums: the schema's enum names.
+  def no_go_type: .type.name == "char" or (.type.name == "bpchar" and .type.schema != "pg_catalog");
   def column_how($f; $ds; $enums):
     (.not_null // false) as $nn
     | sql_type($ds) as $t
-    | if (.is_array // false) then null
+    | if (.is_array // false) then
+        if (.array_dims // 1) != 1 or $t == "uuid" or no_go_type then null
+        else (del(.is_array) | column_how($f; $ds; $enums)) as $elem
+          | if ($elem.kind // "") | IN("Text", "Integer", "Enum")
+            then {kind: "Many", elem: $elem.kind, enum: $elem.enum} else null end
+        end
       elif $t | IN("text", "varchar", "bpchar", "char", "citext", "name", "uuid") then {kind: "Text"}
       elif $t | IN("int2", "smallint", "smallserial", "serial2", "int4", "integer", "int",
                    "serial", "serial4", "int8", "bigint", "bigserial", "serial8") then {kind: "Integer"}
@@ -274,10 +283,10 @@ defs: |
               | . as $c
               | ($c.name | struct_name) as $f
               | column_how($f; $c0.default_schema; $enum_names) as $how
-              | if $how == null then {name: $c.name, field: $f, left: (($c | sql_type($c0.default_schema)) + (if ($c.is_array // false) then "[]" else "" end))}
+              | if $how == null then {name: $c.name, field: $f, left: (($c | sql_type($c0.default_schema)) + (if ($c.is_array // false) then "[]" * ($c.array_dims // 1) else "" end))}
                 else {name: $c.name, field: $f,
                       label: "L10n\($T)_\($c.name | strip($p.prefix) | zp_pascal)",
-                      kind: $how.kind, check: ($how.check // false),
+                      kind: $how.kind, elem: ($how.elem // ""), check: ($how.check // false),
                       value: ($how.value // ""), enum: ($how.enum // "")}
                 end] as $set
            | {name: $v, type: $type, method: "List\($type)", columns: $cols,

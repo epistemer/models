@@ -422,10 +422,76 @@
       "var": "L10nShopKindsView_Tags"
     },
     {
+      "key": "table.shop_kinds_view.ShopKindsView_Sizes",
+      "path": "table.shop_kinds_view.sizes",
+      "text": "Sizes",
+      "var": "L10nShopKindsView_Sizes"
+    },
+    {
       "key": "table.shop_kinds_view.ShopKindsView_Meta",
       "path": "table.shop_kinds_view.meta",
       "text": "Meta",
       "var": "L10nShopKindsView_Meta"
+    },
+    {
+      "key": "table.shop_kinds_view.ShopKindsView_Grid",
+      "path": "table.shop_kinds_view.grid",
+      "text": "Grid",
+      "var": "L10nShopKindsView_Grid"
+    },
+    {
+      "key": "table.shop_kinds_view.ShopKindsView_Refs",
+      "path": "table.shop_kinds_view.refs",
+      "text": "Refs",
+      "var": "L10nShopKindsView_Refs"
+    },
+    {
+      "key": "table.shop_kinds_view.ShopKindsView_Ratios",
+      "path": "table.shop_kinds_view.ratios",
+      "text": "Ratios",
+      "var": "L10nShopKindsView_Ratios"
+    },
+    {
+      "key": "table.shop_kinds_view.ShopKindsView_Marks",
+      "path": "table.shop_kinds_view.marks",
+      "text": "Marks",
+      "var": "L10nShopKindsView_Marks"
+    },
+    {
+      "key": "table.shop_customer_list_view",
+      "path": "table.shop_customer_list_view",
+      "text": "Shop Customer List View",
+      "var": "L10nShopCustomerListView"
+    },
+    {
+      "key": "table.shop_customer_list_view.ShopCustomerListView_Id",
+      "path": "table.shop_customer_list_view.id",
+      "text": "Id",
+      "var": "L10nShopCustomerListView_Id"
+    },
+    {
+      "key": "table.shop_customer_list_view.ShopCustomerListView_Email",
+      "path": "table.shop_customer_list_view.email",
+      "text": "Email",
+      "var": "L10nShopCustomerListView_Email"
+    },
+    {
+      "key": "table.shop_customer_list_view.ShopCustomerListView_OrderIds",
+      "path": "table.shop_customer_list_view.order_ids",
+      "text": "Order Ids",
+      "var": "L10nShopCustomerListView_OrderIds"
+    },
+    {
+      "key": "table.shop_customer_list_view.ShopCustomerListView_Refs",
+      "path": "table.shop_customer_list_view.refs",
+      "text": "Refs",
+      "var": "L10nShopCustomerListView_Refs"
+    },
+    {
+      "key": "table.shop_customer_list_view.ShopCustomerListView_Statuses",
+      "path": "table.shop_customer_list_view.statuses",
+      "text": "Statuses",
+      "var": "L10nShopCustomerListView_Statuses"
     }
   ],
   "package": {

@@ -78,6 +78,40 @@ func TestColumns(t *testing.T) {
 	}
 }
 
+// An array of text, integers or an enum is a column of many values (A12),
+// set, empty and null.
+func TestManyColumns(t *testing.T) {
+	c, k := ShopCustomerListViewColumns, ShopKindsViewColumns
+	if c.OrderIds.Kind != column.Many || c.OrderIds.Elem != column.Integer || c.OrderIds.Options != nil {
+		t.Errorf("order_ids: %v of %v", c.OrderIds.Kind, c.OrderIds.Elem)
+	}
+	if c.Refs.Kind != column.Many || c.Refs.Elem != column.Text || k.Tags.Elem != column.Text || k.Sizes.Elem != column.Integer {
+		t.Errorf("refs: %v of %v, tags of %v, sizes of %v", c.Refs.Kind, c.Refs.Elem, k.Tags.Elem, k.Sizes.Elem)
+	}
+	if c.Statuses.Kind != column.Many || c.Statuses.Elem != column.Enum || len(c.Statuses.Options) != 3 {
+		t.Errorf("statuses: %v of %v, options %v", c.Statuses.Kind, c.Statuses.Elem, c.Statuses.Options)
+	}
+	if c.ID.Elem != 0 || c.Refs.Label.K() != "table.shop_customer_list_view.CustomerListView_Refs" {
+		t.Errorf("id's elem %v, refs' label %q", c.ID.Elem, c.Refs.Label.K())
+	}
+	full := ShopCustomerListView{OrderIds: []int64{10, 11}, Refs: []string{"r-10"}, Statuses: []OrderStatus{OrderStatusPaid}}
+	if v := c.OrderIds.Get(full); v.Null || len(v.Many) != 2 || v.Many[1].Int != 11 {
+		t.Errorf("order_ids %+v", v)
+	}
+	if v := c.Refs.Get(full); len(v.Many) != 1 || v.Many[0].Text != "r-10" {
+		t.Errorf("refs %+v", v)
+	}
+	if v := c.Statuses.Get(full); len(v.Many) != 1 || v.Many[0].Enum != OrderStatusPaid {
+		t.Errorf("statuses %+v", v)
+	}
+	if v := c.OrderIds.Get(ShopCustomerListView{OrderIds: []int64{}}); v.Null || len(v.Many) != 0 {
+		t.Errorf("empty order_ids %+v", v)
+	}
+	if v := c.Statuses.Get(ShopCustomerListView{}); !v.Null {
+		t.Errorf("null statuses %+v", v)
+	}
+}
+
 func zp(name string) string {
 	b := []byte(name)
 	b[0] -= 'a' - 'A'
