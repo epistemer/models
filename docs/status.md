@@ -3,6 +3,17 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-22: no Arabic written in the repository
+
+- **Asked by you:** no Arabic letter in the code, and the English written
+  beside one goes with it (2026-12-22).
+- **Landed:** the translations test of the generated labels makes a translation from the
+  label's own text (`translated`), and finds the keys through the labels
+  instead of writing their names again.
+- **How it got in:** the test wrote a second language by hand, and nothing
+  looked for it. neozp's `tools/agents/check` now does.
+- No change to the exported API.
+
 ## 2026-12-22: A10, column sets for reports (M12.1)
 
 - **Asked by you:** approved on 2026-12-22, additive. A `:many` query whose
