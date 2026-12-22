@@ -23,6 +23,10 @@ var (
 	L10nOrderListView_Status   = i18n.Key("table.shop_order_list_view.OrderListView_Status", "Status")
 	L10nOrderListView_PlacedAt = i18n.Key("table.shop_order_list_view.OrderListView_PlacedAt", "Placed At")
 	L10nOrderListView_Email    = i18n.Key("table.shop_order_list_view.OrderListView_Email", "Email")
+	L10nOrdersReport           = i18n.Key("table.orders_report", "Orders Report")
+	L10nOrdersReport_Day       = i18n.Key("table.orders_report.OrdersReport_Day", "Day")
+	L10nOrdersReport_Orders    = i18n.Key("table.orders_report.OrdersReport_Orders", "Orders")
+	L10nOrdersReport_Paid      = i18n.Key("table.orders_report.OrdersReport_Paid", "Paid")
 )
 
 // l10n holds every label that has a path.
@@ -45,6 +49,10 @@ var l10n = map[string]i18n.TKer{
 	"table.shop_order_list_view.status":    L10nOrderListView_Status,
 	"table.shop_order_list_view.placed_at": L10nOrderListView_PlacedAt,
 	"table.shop_order_list_view.email":     L10nOrderListView_Email,
+	"table.orders_report":                  L10nOrdersReport,
+	"table.orders_report.day":              L10nOrdersReport_Day,
+	"table.orders_report.orders":           L10nOrdersReport_Orders,
+	"table.orders_report.paid":             L10nOrdersReport_Paid,
 }
 
 // L10n returns the label at path, or nil when there is none.

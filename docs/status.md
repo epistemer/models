@@ -3,6 +3,52 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-22: A10, column sets for reports (M12.1)
+
+- **Asked by you:** approved on 2026-12-22, additive. A `:many` query whose
+  name ends in `Report` gets `<Query>Columns`, as a view gets `<Type>Columns`
+  ([ADR 0011](adr/0011-column-sets-for-reports.md), interface §11, A10).
+- **Landed (on a branch, not reviewed yet):** the `views` generator writes the
+  sets, `labels` writes their labels as if each report were a view named after
+  its query. The code that decides a column's kind is shared. The golden files
+  passed unchanged before the fixtures gained a report, and a test keeps it
+  so. The shop fixture has two reports; their getters run on PostgreSQL's
+  rows, with sqlc's defaults and with pointers and overrides. The example has
+  `OrdersReport`.
+- **Decided** for you, overturnable: `views` refuses a report it can't match
+  and `labels` only leaves it out; the query's comment isn't the title; a
+  report whose row type only sqlc's options decide is refused.
+- **For you to know:** an upgrade can stop a run that worked, when an app has a
+  `:many …Report` query that can't be matched. One rename ends it.
+- **sqlc's types:** without a `database:` in its config, sqlc v1.29.0 types
+  every `sum` as `bigint` NOT NULL, and gives `max` no type. So
+  `sum(int8)` isn't `numeric` in a report unless it is cast. The docs say to
+  cast.
+- **Two bugs found and fixed**, both in code that didn't compile:
+  - A query named `Any` hid the `any` in every getter. It got in with A5
+    (v0.5.0), which put `any` in the views file and didn't add it to the names
+    a query may not hide. Nothing caught it, because the list is kept by hand
+    and its tests hold the same names. The new test covers `Any`; whoever adds a
+    predeclared name to a template adds it to the list and the test.
+  - An enum's constant could have the name of a view's column set. A4 checked
+    queries, relations and enum types, not constants. One function now checks
+    all four, for views and reports, with a test for each.
+- **Fixed in review, before it merged:** a set could still take the name of an
+  enum's `Null` type or of a query's constant (`feesReport` beside
+  `FeesReportColumns`), and the code didn't compile; a request with an empty
+  `original_name`, or an enum typed with its schema, had its report refused; and
+  a name with a digit first or a hyphen passed, though sqlc itself takes
+  neither. How it got in: the list of sqlc's Go names was written from the
+  types an app uses, not from everything sqlc declares. Why nothing caught it:
+  every fixture's names begin with a capital, and the requests are those one
+  version of sqlc wrote. Each case has a test that fails without its fix.
+- **One bug found and not fixed:** a `"char"` column (PostgreSQL's one-byte
+  type) in a `_view` relation panics when the models package is initialized,
+  since A5: models reads it as Text and sqlc gives it `interface{}`. Leaving it
+  out of the set would break an app that overrides the type, and models can't
+  see overrides. It is in interface §7.
+- **Next:** a cross-model review (M12.2), then a tag for the root module.
+
 ## 2026-12-16: project skills for Claude and Gemini (docs and CI only)
 
 - **Asked by you:** "Add skills to the repos" (2026-12-16): the neozp skills

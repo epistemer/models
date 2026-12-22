@@ -76,6 +76,27 @@ var (
 	L10nKindsView_State             = i18n.Key("table.shop_kinds_view.KindsView_State", "State")
 	L10nKindsView_Tags              = i18n.Key("table.shop_kinds_view.KindsView_Tags", "Tags")
 	L10nKindsView_Meta              = i18n.Key("table.shop_kinds_view.KindsView_Meta", "Meta")
+	L10nKindsReport                 = i18n.Key("table.kinds_report", "Kinds Report")
+	L10nKindsReport_Day             = i18n.Key("table.kinds_report.KindsReport_Day", "Day")
+	L10nKindsReport_Name            = i18n.Key("table.kinds_report.KindsReport_Name", "Name")
+	L10nKindsReport_Note            = i18n.Key("table.kinds_report.KindsReport_Note", "Note")
+	L10nKindsReport_Ref             = i18n.Key("table.kinds_report.KindsReport_Ref", "Ref")
+	L10nKindsReport_State           = i18n.Key("table.kinds_report.KindsReport_State", "State")
+	L10nKindsReport_Price           = i18n.Key("table.kinds_report.KindsReport_Price", "Price")
+	L10nKindsReport_Active          = i18n.Key("table.kinds_report.KindsReport_Active", "Active")
+	L10nKindsReport_At              = i18n.Key("table.kinds_report.KindsReport_At", "At")
+	L10nKindsReport_Seen            = i18n.Key("table.kinds_report.KindsReport_Seen", "Seen")
+	L10nKindsReport_Lines           = i18n.Key("table.kinds_report.KindsReport_Lines", "Lines")
+	L10nKindsReport_Units           = i18n.Key("table.kinds_report.KindsReport_Units", "Units")
+	L10nKindsReport_Ids             = i18n.Key("table.kinds_report.KindsReport_Ids", "Ids")
+	L10nKindsReport_Total           = i18n.Key("table.kinds_report.KindsReport_Total", "Total")
+	L10nKindsReport_Paid            = i18n.Key("table.kinds_report.KindsReport_Paid", "Paid")
+	L10nKindsReport_Score           = i18n.Key("table.kinds_report.KindsReport_Score", "Score")
+	L10nKindsReport_Latest          = i18n.Key("table.kinds_report.KindsReport_Latest", "Latest")
+	L10nOrderSummaryReport          = i18n.Key("table.order_summary_report", "Order Summary Report")
+	L10nOrderSummaryReport_Id       = i18n.Key("table.order_summary_report.OrderSummaryReport_Id", "Id")
+	L10nOrderSummaryReport_Status   = i18n.Key("table.order_summary_report.OrderSummaryReport_Status", "Status")
+	L10nOrderSummaryReport_Lines    = i18n.Key("table.order_summary_report.OrderSummaryReport_Lines", "Lines")
 )
 
 // l10n holds every label that has a path.
@@ -151,6 +172,27 @@ var l10n = map[string]i18n.TKer{
 	"table.shop_kinds_view.state":          L10nKindsView_State,
 	"table.shop_kinds_view.tags":           L10nKindsView_Tags,
 	"table.shop_kinds_view.meta":           L10nKindsView_Meta,
+	"table.kinds_report":                   L10nKindsReport,
+	"table.kinds_report.day":               L10nKindsReport_Day,
+	"table.kinds_report.name":              L10nKindsReport_Name,
+	"table.kinds_report.note":              L10nKindsReport_Note,
+	"table.kinds_report.ref":               L10nKindsReport_Ref,
+	"table.kinds_report.state":             L10nKindsReport_State,
+	"table.kinds_report.price":             L10nKindsReport_Price,
+	"table.kinds_report.active":            L10nKindsReport_Active,
+	"table.kinds_report.at":                L10nKindsReport_At,
+	"table.kinds_report.seen":              L10nKindsReport_Seen,
+	"table.kinds_report.lines":             L10nKindsReport_Lines,
+	"table.kinds_report.units":             L10nKindsReport_Units,
+	"table.kinds_report.ids":               L10nKindsReport_Ids,
+	"table.kinds_report.total":             L10nKindsReport_Total,
+	"table.kinds_report.shop_paid":         L10nKindsReport_Paid,
+	"table.kinds_report.score":             L10nKindsReport_Score,
+	"table.kinds_report.latest":            L10nKindsReport_Latest,
+	"table.order_summary_report":           L10nOrderSummaryReport,
+	"table.order_summary_report.id":        L10nOrderSummaryReport_Id,
+	"table.order_summary_report.status":    L10nOrderSummaryReport_Status,
+	"table.order_summary_report.lines":     L10nOrderSummaryReport_Lines,
 }
 
 // L10n returns the label at path, or nil when there is none.

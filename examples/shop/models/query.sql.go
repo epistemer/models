@@ -74,3 +74,44 @@ func (q *Queries) ListOrders(ctx context.Context) ([]ShopOrder, error) {
 	}
 	return items, nil
 }
+
+const ordersReport = `-- name: OrdersReport :many
+SELECT placed_at::date AS day, count(*) AS orders, count(*) FILTER (WHERE status = 'paid') AS paid
+FROM shop_order
+WHERE placed_at >= $1 AND placed_at < $2
+GROUP BY day
+ORDER BY day
+`
+
+type OrdersReportParams struct {
+	Since time.Time
+	Until time.Time
+}
+
+type OrdersReportRow struct {
+	Day    time.Time
+	Orders int64
+	Paid   int64
+}
+
+// Its name ends in Report, so models' views generator gives it a column
+// set, OrdersReportColumns.
+func (q *Queries) OrdersReport(ctx context.Context, arg OrdersReportParams) ([]OrdersReportRow, error) {
+	rows, err := q.db.Query(ctx, ordersReport, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OrdersReportRow
+	for rows.Next() {
+		var i OrdersReportRow
+		if err := rows.Scan(&i.Day, &i.Orders, &i.Paid); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

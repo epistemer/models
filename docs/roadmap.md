@@ -192,6 +192,16 @@ amendment A9).
 | ☑ | M11.2 | The nested module `counter`: `Schema`, `Get`, `Add`, `Lock`, `Span`, `Period`, `Calendar` | S | Tests against PostgreSQL: a rolled-back event counts nothing, exact decimal sums, a limit held under twelve events at once with no row yet, opposite lock orders without deadlock, refusals |
 | ☑ | M11.3 | A cross-model review, and the tag `counter/v0.1.0` | S | Tag pushed |
 
+## M12: Column sets for reports
+
+epistemer approved it on 2026-12-22 ([ADR 0011](adr/0011-column-sets-for-reports.md),
+amendment A10).
+
+| ✓ | ID | Item | Size | Done when |
+|---|----|------|------|-----------|
+| ☑ | M12.1 | Amendment A10 ([§4.3](interface.md#43-the-views-file)): `<Query>Columns` for `:many` queries whose name ends in `Report`, in `views` and `labels` | M | Golden files; an app without a report gets the same bytes; each refusal has a test; the rows' types match sqlc's; the getters run on PostgreSQL's rows, a null sum among them |
+| ☐ | M12.2 | A cross-model review, and a tag for the root module | S | Tag pushed |
+
 ## After v0.3.0 (backlog)
 
 1. Parameters that mirror sqlc's `rename` and `initialisms`, for apps that

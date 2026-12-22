@@ -108,3 +108,29 @@ var ShopOrderListViewColumns = struct {
 		Get:   column.Field(column.Text, func(r ShopOrderListView) any { return r.Email }),
 	},
 }
+
+// OrdersReportColumns are the OrdersReport query's columns, for a table package (A10).
+var OrdersReportColumns = struct {
+	Day    column.Column[OrdersReportRow]
+	Orders column.Column[OrdersReportRow]
+	Paid   column.Column[OrdersReportRow]
+}{
+	Day: column.Column[OrdersReportRow]{
+		Name:  "day",
+		Label: L10nOrdersReport_Day,
+		Kind:  column.Date,
+		Get:   column.Field(column.Date, func(r OrdersReportRow) any { return r.Day }),
+	},
+	Orders: column.Column[OrdersReportRow]{
+		Name:  "orders",
+		Label: L10nOrdersReport_Orders,
+		Kind:  column.Integer,
+		Get:   column.Field(column.Integer, func(r OrdersReportRow) any { return r.Orders }),
+	},
+	Paid: column.Column[OrdersReportRow]{
+		Name:  "paid",
+		Label: L10nOrdersReport_Paid,
+		Kind:  column.Integer,
+		Get:   column.Field(column.Integer, func(r OrdersReportRow) any { return r.Paid }),
+	},
+}
