@@ -288,14 +288,16 @@ with `go get github.com/epistemer/models/migrate@latest`. The root module
 doesn't import it.
 
 ```go
-//go:embed migrations/*.sql   // db/migrations/NNNNNN_name.{up,down}.sql, also sqlc's schema:
+// db/migrations/NNNNNN_name.{up,down}.sql, also sqlc's schema
+// (a comment after //go:embed would be read as a pattern):
+//go:embed migrations/*.sql
 var files embed.FS
 func Migrations() fs.FS { m, _ := fs.Sub(files, "migrations"); return m }
 
 m, err := migrate.New(ctx, pool, db.Migrations()) // *pgxpool.Pool; creates schema_migrations
 defer m.Close()                                    // the pool stays the app's
 err = m.Up(ctx)
-err = m.Seed(ctx, demo, systemAccounts) // in order; each once per database
+err = m.Seed(ctx, demo, systemAccounts()) // in order; each once per database
 
 // Each seed is a package-level var: its name is written once, there.
 var demo = migrate.Seed{Name: "demo shop", Run: func(ctx context.Context, tx pgx.Tx) error {
@@ -309,10 +311,14 @@ a commit, run them in `Ended` (`app.Wrap`, `ledger.OpenSystemAccounts` and
 `RunAfterCommit` stand for the app's own code):
 
 ```go
-var systemAccounts = func() migrate.Seed {
+// A func, not a var: each call gets its own atx, so two Seed calls at once
+// (parallel tests on migratetest.Pool) never share a transaction's hooks.
+const systemAccountsName = "ledger system accounts"
+
+func systemAccounts() migrate.Seed {
 	var atx *app.Tx
 	return migrate.Seed{
-		Name: "ledger system accounts",
+		Name: systemAccountsName,
 		Run: func(ctx context.Context, tx pgx.Tx) error {
 			atx = app.Wrap(tx)
 			return ledger.OpenSystemAccounts(ctx, atx)
@@ -323,16 +329,22 @@ var systemAccounts = func() migrate.Seed {
 			}
 		},
 	}
-}()
+}
 ```
 
 **Migrations**
 - `Up`, `To(ctx, v)` (0 undoes everything) and `Status(ctx)`, which returns
   `{Version, Dirty, Latest}` and has `.Current()`.
-- `Force(ctx, v)` gets out of a dirty database (0 means none applied).
-- **A file is atomic**: PostgreSQL runs it as one implicit transaction. A
-  failed file leaves the database dirty, and every call wraps `ErrDirty`
-  until `Force`.
+- `Force(ctx, v)` records `v` as applied and clean **without running any
+  SQL** (0 means none applied). Use it only after you have looked at the
+  database and repaired it by hand: force the last version that really is
+  applied (usually `v-1` when the failed file rolled back). Forcing past a
+  file skips it; `Force(ctx, 0)` on a live database makes the next `Up`
+  run every file again.
+- **A file is atomic**: PostgreSQL runs it as one implicit transaction,
+  unless it holds its own `BEGIN`/`COMMIT`, so don't put them in. A failed
+  file leaves the database dirty, and every call wraps `ErrDirty` until
+  `Force`.
 - **An enum value can't be used in the file that adds it** (55P04). Put the
   first use in a later file.
 - **A database newer than the files** (an older binary): `ErrAhead`.
@@ -483,7 +495,8 @@ before v5.7.0. The app's own `MarshalText`, `UnmarshalText` or
 non-default `initialisms` (compile error in the enums file), `omit_unused_structs: true` for an unused enum (`undefined:`), enum
 `overrides` (`Label()` stays on sqlc's type), a `gen: go:` `out`/`package`
 that differ from `dir`/`package`, several requests or schemas. Not in v1:
-option lists for forms, labels for enum types themselves.
+labels for enum types themselves (option lists for forms are in, see
+Options).
 
 ## Testing an app
 
@@ -517,7 +530,10 @@ brief.
 
 This file lives in models's repository at `.claude/skills/models/SKILL.md`
 (https://github.com/epistemer/models), with an identical copy for agy at
-`.agents/skills/models/SKILL.md`. When the public API changes, update this file
-in the same pull request, bump the "Written for" line, and copy it over the
-`.agents` copy; CI fails when the copies differ. Apps vendor
+`.agents/skills/models/SKILL.md`. When the exported API changes, update this file
+in the same pull request and copy it over the `.agents` copy. When you
+prepare a release, bump the "Written for" line and add the new tag to the
+line "Release tags this skill is written for:". CI (neozp's
+`tools/agents/check`) fails when the copies differ, when the API changed but
+this file didn't, and when a release or a pushed tag isn't on that line. Apps vendor
 it with neozp's `tools/skills/sync`.
