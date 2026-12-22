@@ -299,7 +299,7 @@ defer m.Close()                                    // the pool stays the app's
 err = m.Up(ctx)
 err = m.Seed(ctx, demo, systemAccounts()) // in order; each once per database
 
-// Each seed is a package-level var: its name is written once, there.
+// A seed with no state is a package-level var: its name is written once, there.
 var demo = migrate.Seed{Name: "demo shop", Run: func(ctx context.Context, tx pgx.Tx) error {
 	return models.New(tx).AddCustomer(ctx, ...) // a pgx.Tx is sqlc's DBTX
 }}
@@ -338,7 +338,7 @@ func systemAccounts() migrate.Seed {
 - `Force(ctx, v)` records `v` as applied and clean **without running any
   SQL** (0 means none applied). Use it only after you have looked at the
   database and repaired it by hand: force the last version that really is
-  applied (usually `v-1` when the failed file rolled back). Forcing past a
+  applied (usually one below the version that failed, when that file rolled back). Forcing past a
   file skips it; `Force(ctx, 0)` on a live database makes the next `Up`
   run every file again.
 - **A file is atomic**: PostgreSQL runs it as one implicit transaction,
