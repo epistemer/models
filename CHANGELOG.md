@@ -25,7 +25,8 @@ app with no `:many` query whose name ends in `Report` gets the same files.
 
 - **`column.Of`** declares a column of rows that no view has, in one line: the
   label's key is its name, and what the function returns gives its kind
-  (amendment A11).
+  (amendment A11). It is for rows that no table holds: what the database holds
+  gets a view.
 - **Columns that hold several values** (amendment A12). An array of text,
   integers or an enum in a `_view` or a report gets a column of the new kind
   `column.Many`, whose values' kind is `Column.Elem`; it was left out. Its

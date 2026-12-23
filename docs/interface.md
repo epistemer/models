@@ -634,7 +634,7 @@ func Each[R any](elem Kind, field func(R) any) func(R) Value
 
 // Of declares a column of rows that no view has: what a program worked out
 // or another system answered (A11). The label's key is its name, and what get
-// returns gives its kind.
+// returns gives its kind. Rows that the database holds get a view instead.
 func Of[R, T any](label i18n.TKer, get func(R) T) Column[R]
 ```
 
@@ -1629,8 +1629,8 @@ a column set's name.
 
 ### A11. Columns of rows that no view has (2026-12-22)
 
-Decided by Claude as owner under neozp D19; epistemer can overturn any of it.
-Not in a release until epistemer has seen it.
+Decided by epistemer on 2026-12-23, on whether it belongs here or in ui's
+`tables` (O1): "Keep it in models".
 
 A view's columns are generated. Some tables show rows that no table keeps: the
 steps a price was worked out by, two versions compared, what a provider
@@ -1648,11 +1648,26 @@ var step = column.Of(l10nStep, func(s Step) string { return s.Name })
 | O3 | The kind | From the type that `get` returns, read as Go stores it: a `driver.Valuer` says how a value goes to a database, and these rows go to none | An argument; or a `Valuer`'s own answer, which can be null, fail or be of another kind row by row |
 | O4 | A zero `time.Time` | Null: Go rows have no other way to say "never" | The year 1 |
 | O5 | Searching and sorting such rows | Not here: a table over them shows them all (ui's `TableView.Rows`). Rows to search are a view's | A listing over a slice |
+| O6 | Rows that the database holds | Never by `Of`: they get a view, and its generated columns | |
+
+**What the database holds gets a view (O6)**, however few the rows are and
+however the program came by them. The lines of an order that a page already
+loaded are rows of a table, so this is wrong:
+
+```go
+var qty = column.Of(l10nQty, func(l models.OrderLine) int32 { return l.Qty }) // no: write order_line_view
+```
+
+`order_line_view` gives the same column, `models.OrderLineViewColumns.Qty`, with
+its label and kind from the schema, and the page can search, sort and filter it.
+The steps that the order's price was worked out by are in no table: they are
+what `Of` is for.
 
 ### A12. Columns that hold several values (2026-12-22)
 
-Decided by Claude as owner under neozp D19; epistemer can overturn any of it.
-Not in a release until epistemer has seen it.
+Decided by epistemer on 2026-12-23: he took the filter ("The feature is
+welcomed"), and that two `column.Value`s no longer compare with `==`
+("Accept it").
 
 A list page often keeps the rows that have some other record: the orders with
 this product, the customers with a paid order. A view can hold those records

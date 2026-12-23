@@ -10,9 +10,9 @@ taken for you, what's next, and what's waiting on you.
   integers or an enum. Tested on PostgreSQL with empty arrays, null ones and
   nulls inside. An app's list pages found it: filters by a record that
   another table links to.
-- **Decided for you:** N1 to N6 in interface §11, A12. It waits for your look
-  before a release. One thing breaks: `column.Value` no longer compares with
-  `==`.
+- **Decided by you (2026-12-23):** the filter is welcome, and `column.Value` no
+  longer compares with `==` ("Accept it"). N1 to N6 in interface §11, A12, were
+  decided for you.
 - **Fixed in review, before it merged:** an array of `pg_catalog."char"` in a
   view got a column, and the models package panicked when it was initialized; a
   nil pointer among options was a value that panics when it is used; `Field`
@@ -31,8 +31,10 @@ taken for you, what's next, and what's waiting on you.
 
 - **Landed:** `column.Of`, for tables whose rows a program works out. An app's
   pages found it: 9 tables, each with its columns written out.
-- **Decided for you:** O1 to O5 in interface §11, A11. It waits for your look
-  before a release.
+- **Decided by you (2026-12-23):** it stays in models (O1): "Keep it in models".
+  What the database holds always gets a view (O6); the interface and the skill
+  say so, with an example of what must not use `Of`. O2 to O5 were decided for
+  you.
 - **Fixed in review, before it merged:** a nil function was found only when a
   row was read; a named string or integer with a `Value` method was read
   through it, so its column could fail or be null on some rows; a `uint64` past
@@ -40,7 +42,7 @@ taken for you, what's next, and what's waiting on you.
   declared); a zero time in a zone kept its zone beside `Null`. How they got in:
   `Of` reused `Field`, which reads what a database wrote. Why nothing caught
   them: its tests had one plain type of each kind. Each has a test now.
-- **Next:** your look, then the root module's next minor release.
+- **Next:** the root module's next minor release.
 
 ## 2026-12-22: no Arabic written in the repository
 

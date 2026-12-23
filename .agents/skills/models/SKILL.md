@@ -296,8 +296,11 @@ v := c.Note.Get(row) // column.Value{Null, Text, Int, Num, Bool, Time, Enum, Man
   takes no kind, even as `time.Duration`.
 - A column holds what the schema knows; searchable, sortable, filter are
   the table package's (ui's `tables.Col`).
-- Rows that no view has (a worked-out price's steps, an import's answer):
-  `column.Of(l10nStep, func(s Step) string { return s.Name })` (A11).
+- Rows that **no table holds** (a worked-out price's steps, an import's answer):
+  `column.Of(l10nStep, func(s Step) string { return s.Name })` (A11). **What
+  the database holds always gets a view**, even when Go has the rows already:
+  `column.Of(l10nQty, func(l models.OrderLine) int32 { return l.Qty })` is wrong,
+  and `order_line_view` with `models.OrderLineViewColumns.Qty` is right.
   The label's key is the name and the returned type the kind; a nil pointer, a
   nil option and a zero time are null. A named type is read as Go stores it,
   not through its `Value()`; convert a `uint` or `uint64`, which panics.
