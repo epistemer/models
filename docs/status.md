@@ -3,6 +3,23 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-22: columns of rows that no view has (A11)
+
+- **Landed:** `column.Of`, for tables whose rows a program works out. An app's
+  pages found it: 9 tables, each with its columns written out.
+- **Decided by you (2026-12-23):** it stays in models (O1): "Keep it in models".
+  What the database holds always gets a view (O6); the interface and the skill
+  say so, with an example of what must not use `Of`. O2 to O5 were decided for
+  you.
+- **Fixed in review, before it merged:** a nil function was found only when a
+  row was read; a named string or integer with a `Value` method was read
+  through it, so its column could fail or be null on some rows; a `uint64` past
+  int64 turned negative (`uint` and `uint64` are now refused where the column is
+  declared); a zero time in a zone kept its zone beside `Null`. How they got in:
+  `Of` reused `Field`, which reads what a database wrote. Why nothing caught
+  them: its tests had one plain type of each kind. Each has a test now.
+- **Next:** the root module's next minor release.
+
 ## 2026-12-22: no Arabic written in the repository
 
 - **Asked by you:** no Arabic letter in the code, and the English written

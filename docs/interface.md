@@ -1,7 +1,7 @@
 # models — Developer Interface (v1, locked)
 
 > Status: **locked by epistemer on 2026-11-14** (roadmap M1.5). Any change
-> needs an amendment, recorded in §11 (A1–A10). This document covers what
+> needs an amendment, recorded in §11 (A1–A11). This document covers what
 > an app writes and what it gets back; why it is so is in
 > [ADR 0001](adr/0001-models-on-sqlc.md), [ADR 0002](adr/0002-spike-s1-zp-labels.md)
 > and, for `views`, [ADR 0005](adr/0005-view-listings.md),
@@ -597,9 +597,9 @@ type Value struct {
 	Enum option.SelectOption // Enum
 }
 
-// Column is one column of a relation whose rows are R.
+// Column is one column of rows R: a relation's, or a program's own (Of, A11).
 type Column[R any] struct {
-	Name    string                // its SQL name
+	Name    string                // its SQL name, or its label's key from Of
 	Label   i18n.TKer
 	Kind    Kind
 	Options []option.SelectOption // an enum's, in schema order
@@ -614,7 +614,28 @@ func Infinite(sign int8) Value    // an infinite date or time, for generated get
 // generated column sets (A5). It calls field once, on R's zero value, to
 // learn the field's type, and panics there if k can't read that type.
 func Field[R any](k Kind, field func(R) any) func(R) Value
+
+// Of declares a column of rows that no view has: what a program worked out
+// or another system answered (A11). The label's key is its name, and what get
+// returns gives its kind. Rows that the database holds get a view instead.
+func Of[R, T any](label i18n.TKer, get func(R) T) Column[R]
 ```
+
+What `Of` takes from `get` (A11), or a pointer to it, whose nil is null:
+
+| `T` | Kind |
+|---|---|
+| an `option.SelectOption`, by value or as the interface | Enum; a nil one is null |
+| `time.Time` | Time; a zero one is null |
+| a string type | Text |
+| an integer type but `uint` and `uint64`, whose values may not fit `Int`: convert them | Integer |
+| a float type | Number |
+| a bool type | Bool |
+
+A named type is read as it is stored, even if it is a `driver.Valuer`: a
+`type Cents int64` is an Integer of cents, whatever it writes to a database.
+Any other type panics where the column is declared, a pointer to an interface
+included, and so do a label with no key and a nil `get`.
 
 What `Field` reads, for the field's type (A5, [ADR 0008](adr/0008-column-sets-read-any-field.md)):
 
@@ -1577,3 +1598,39 @@ Two gaps in A4 and A5 came up and are closed, each for views and reports,
 and each only for an app whose generated code didn't compile: a query named
 `Any` hid the `any` of A5's getters, and an enum constant could already have
 a column set's name.
+
+### A11. Columns of rows that no view has (2026-12-22)
+
+Decided by epistemer on 2026-12-23, on whether it belongs here or in ui's
+`tables` (O1): "Keep it in models".
+
+A view's columns are generated. Some tables show rows that no table keeps: the
+steps a price was worked out by, two versions compared, what a provider
+answered to an import. Until now each of their columns was a `Column` literal
+of five lines, whose kind was written twice (in `Kind` and in `Field`).
+
+```go
+var step = column.Of(l10nStep, func(s Step) string { return s.Name })
+```
+
+| | Choice | Taken | Alternative |
+|---|---|---|---|
+| O1 | Where it lives | `column`, so that every table package reads it like a generated one | ui's `tables` |
+| O2 | The name | The label's key, so nothing is written twice | A second argument |
+| O3 | The kind | From the type that `get` returns, read as Go stores it: a `driver.Valuer` says how a value goes to a database, and these rows go to none | An argument; or a `Valuer`'s own answer, which can be null, fail or be of another kind row by row |
+| O4 | A zero `time.Time` | Null: Go rows have no other way to say "never" | The year 1 |
+| O5 | Searching and sorting such rows | Not here: a table over them shows them all (ui's `TableView.Rows`). Rows to search are a view's | A listing over a slice |
+| O6 | Rows that the database holds | Never by `Of`: they get a view, and its generated columns | |
+
+**What the database holds gets a view (O6)**, however few the rows are and
+however the program came by them. The lines of an order that a page already
+loaded are rows of a table, so this is wrong:
+
+```go
+var qty = column.Of(l10nQty, func(l models.OrderLine) int32 { return l.Qty }) // no: write order_line_view
+```
+
+`order_line_view` gives the same column, `models.OrderLineViewColumns.Qty`, with
+its label and kind from the schema, and the page can search, sort and filter it.
+The steps that the order's price was worked out by are in no table: they are
+what `Of` is for.

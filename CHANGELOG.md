@@ -22,6 +22,13 @@ for the first fix below.
 - **Cast what a report computes.** Without a `database:` in its config, sqlc
   types `sum` as `bigint` and `max` as nothing: write `sum(fee)::numeric`.
 
+### Added
+
+- **`column.Of`** declares a column of rows that no view has, in one line: the
+  label's key is its name, and what the function returns gives its kind
+  (amendment A11). It is for rows that no table holds: what the database holds
+  gets a view.
+
 ### Fixed
 
 - A listing method called with a nil `listing.Source` panics with a message that

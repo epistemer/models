@@ -12,11 +12,11 @@ since), **`migrate/v0.8.1`** (2026-12-14) and **`counter/v0.1.0`**
 go.mod; if one is newer, read the repo's CHANGELOG.md (the nested modules
 are tagged `migrate/vX.Y.Z` and `counter/vX.Y.Z`). The contract is
 [docs/interface.md](https://github.com/epistemer/models/blob/main/docs/interface.md)
-(locked 2026-11-14, amendments A1–A10); when this skill and that file
+(locked 2026-11-14, amendments A1–A11); when this skill and that file
 disagree, the file wins. The why is ADR 0001, ADR 0005 for views, ADR 0006
 for the UI interfaces, ADR 0007 for column sets, ADR 0008 for reading any
 field type, ADR 0009 for migrations and seeds, ADR 0010 for counters and
-ADR 0011 for reports. What is marked A10 is on main and in no tag yet. A
+ADR 0011 for reports. What is marked A10 or A11 is in no tag yet. A
 complete app is `examples/shop`. The source is
 https://github.com/epistemer/models. Load the `i18n` skill too (models'
 labels are i18n keys), and the `genx` skill for the manifest.
@@ -285,7 +285,15 @@ v := c.Note.Get(row) // column.Value{Null, Text, Int, Num, Bool, Time, Enum}
   `Text` "infinity" or "-infinity". `date` is midnight UTC. `interval`
   takes no kind, even as `time.Duration`.
 - A column holds what the schema knows; searchable, sortable, filter are
-  the table package's (ui's `tables.Col`). Build one by hand for a test.
+  the table package's (ui's `tables.Col`).
+- Rows that **no table holds** (a worked-out price's steps, an import's answer):
+  `column.Of(l10nStep, func(s Step) string { return s.Name })` (A11). **What
+  the database holds always gets a view**, even when Go has the rows already:
+  `column.Of(l10nQty, func(l models.OrderLine) int32 { return l.Qty })` is wrong,
+  and `order_line_view` with `models.OrderLineViewColumns.Qty` is right.
+  The label's key is the name and the returned type the kind; a nil pointer, a
+  nil option and a zero time are null. A named type is read as Go stores it,
+  not through its `Value()`; convert a `uint` or `uint64`, which panics. Rows to search or sort are a view's.
 - An `overrides` entry on an enum column or enum type breaks the enum
   getter (compile error); everything else sqlc generates is read.
 - A `"char"` column (PostgreSQL's one-byte type, not `char(n)`) panics at
