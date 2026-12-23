@@ -22,6 +22,9 @@ var _ Listings = (*Queries)(nil)
 // that src selects, and how many rows its search and filters match (-1 when
 // the query sets NoTotal).
 func (q *Queries) ListShopOrderListView(ctx context.Context, src listing.Source) ([]ShopOrderListView, int64, error) {
+	if src == nil {
+		panic("models: ListShopOrderListView: src is nil")
+	}
 	lq := src.ListingQuery()
 	rowsSQL, countSQL, args, err := listing.Build(lq, "shop_order_list_view", []string{
 		"id",

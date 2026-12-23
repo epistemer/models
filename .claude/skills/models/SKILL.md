@@ -200,7 +200,7 @@ type Q interface { models.Querier; models.Listings }
 - Package `github.com/epistemer/models/listing`: `Query`, `Filter`, `Op`
   (`Eq Ne Lt Le Gt Ge`), `Sort`, `Build` (for generated code), `ErrQuery`,
   `Source` (`ListingQuery() Query`; a table implements it with its own
-  state; must not be nil) and `Labeler`
+  state; a nil one panics) and `Labeler`
   (`LabelOf(ctx, id string) (string, bool, error)`: the text of the id a
   link column is filtered by, once per filter per request; rows get their
   text from the view's joins; the app implements it, nothing generates it).
@@ -532,8 +532,8 @@ a `_view` name or column outside printable ASCII; a view with no columns;
 two columns or two views with one Go name (`id`/`ID`); a query named
 `List<Type>`; an enum typed `Listings`; a `<Type>Columns` that is already a
 query's, relation's or enum's Go name; a query whose constant hides
-`listing`, `column`, `context`, `append`, `len`, `nil`, `int64`, `string`, `error`
-or `any` (a query named `Len`). `views` only, for a report (A10; each message
+`listing`, `column`, `context`, `append`, `len`, `nil`, `int64`, `string`, `error`,
+`any`, `panic` or `true` (a query named `Len`). `views` only, for a report (A10; each message
 ends with "or give the query a name that doesn't end in \"Report\""): another
 engine; a name outside ASCII; `sqlc.embed`; fewer than two columns; a column
 with no name, or a name that gives no Go identifier; two columns with one

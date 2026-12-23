@@ -403,8 +403,8 @@ defs: |
   # The names a views file uses that a query's constant could hide: the
   # package it imports and the predeclared ones its methods use.
   # A file with no listing uses only report_names.
-  def views_names: ["listing", "column", "context", "append", "len", "nil", "int64", "string", "error", "any"];
-  def report_names: ["column", "any"];
+  def views_names: ["listing", "column", "context", "append", "len", "nil", "int64", "string", "error", "any", "panic", "true"];
+  def report_names: ["column", "any", "true"];
 
   # listings: the relations views writes a method for (§4.3), with the
   # checks of §6 that are views' own, and each one's column set (§4.6).
