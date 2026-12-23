@@ -1,0 +1,20 @@
+name: proof
+on: { push: { branches: [claude/nil-source-proof] } }
+permissions: { contents: read }
+jobs:
+  proof:
+    runs-on: windows-latest
+    strategy: { fail-fast: false, matrix: { ref: [before, after], n: [1, 2, 3, 4] } }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-go@v7
+        with: { go-version: '1.27.x', cache: false }
+      - run: |
+          [ ${{ matrix.ref }} = after ] || git checkout -q origin/main -- gentest views.go.tmpl
+          cd gentest && go test -race -c -o shop.exe ./shop
+          bad=0
+          for i in $(seq 300); do ./shop.exe -test.run TestListingNilSourcePanics > out 2>&1 || { bad=$((bad+1)); [ $bad -gt 1 ] || head -3 out; }; done
+          echo "RESULT ${{ matrix.ref }}: $bad of 300 runs crashed"
+          wmic cpu get name 2>/dev/null || true
