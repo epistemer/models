@@ -1004,7 +1004,7 @@ the contract; their wording may get clearer without an amendment.
 | More than one `sqlc.request/v1` file | `models: 2 sqlc requests; one is supported` |
 | The request names a default schema it doesn't hold | `models: the default schema "public" isn't in the request` |
 | A table, view or enum in a schema other than the default one, `pg_catalog`, `information_schema` and `pg_temp` | `models: schema "audit" has tables or enums; only the default schema "public" is supported` |
-| An enum name with a character outside ASCII, or whose `structName` is empty | `models: enum "order§": sqlc's Go name for it can't be derived` |
+| An enum name with a character outside ASCII, or whose `structName` is empty | `models: enum "\u00e9tat": sqlc's Go name for it can't be derived` |
 | A table, view or column whose `<T>` or `<C>` (§5.2) is empty or has a character that isn't a letter or a decimal digit (`[\p{L}\p{Nd}]`), so `L10n<T>` or `L10n<T>_<C>` isn't a Go identifier | `models: column "app_order"."first name" gives "First name", which isn't a Go identifier` |
 | Two labels with one key, one path or one variable | `models: tables "app_user" and "user" both give the variable "L10nUser"` |
 | Two enums with one Go type, `structName` of their names (A1) | `models: enum "user1" and enum "user_1" both give sqlc the Go type "User1"` |
@@ -1016,7 +1016,7 @@ ends in `_view`:
 | Case | Example message |
 |------|-----------------|
 | The request's engine isn't `postgresql` | `models: views need PostgreSQL; the request's engine is "mysql"` |
-| A `_view` relation or one of its columns has a name with a character outside printable ASCII (a control character too), or a column whose `structName` is empty | `models: view "order§_view": sqlc's Go name for it can't be derived` |
+| A `_view` relation or one of its columns has a name with a character outside printable ASCII (a control character too), or a column whose `structName` is empty | `models: view "caf\u00e9_view": sqlc's Go name for it can't be derived` |
 | A `_view` relation with no columns | `models: view "empty_view" has no columns` |
 | Two columns of a `_view` relation with one `structName` (sqlc declares the field twice) | `models: view "dup_view": columns "id" and "ID" both give the field "ID"` |
 | Two `_view` relations with one `<Type>` | `models: views "id_view" and "ID_view" both give sqlc the Go type "IDView"` |
