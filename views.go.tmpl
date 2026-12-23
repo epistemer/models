@@ -27,6 +27,9 @@ var _ Listings = (*Queries)(nil)
 // that src selects, and how many rows its search and filters match (-1 when
 // the query sets NoTotal).
 func (q *Queries) {{.method}}(ctx context.Context, src listing.Source) ([]{{.type}}, int64, error) {
+	if src == nil {
+		panic({{printf "models: %s: src is nil" .method | printf "%q"}})
+	}
 	lq := src.ListingQuery()
 	rowsSQL, countSQL, args, err := listing.Build(lq, {{printf "%q" .name}}, []string{
 	{{- range .columns}}

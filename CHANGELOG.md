@@ -3,7 +3,8 @@
 ## Unreleased
 
 Amendment A10, approved by epistemer on 2026-12-22 (ADR 0011). Additive: an
-app with no `:many` query whose name ends in `Report` gets the same files.
+app with no `:many` query whose name ends in `Report` gets the same files, but
+for the first fix below.
 
 - **Column sets for reports.** `views` writes `<Query>Columns` for every
   `:many` query whose name ends in `Report`: the set a view gets, over the
@@ -23,6 +24,14 @@ app with no `:many` query whose name ends in `Report` gets the same files.
 
 ### Fixed
 
+- A listing method called with a nil `listing.Source` panics with a message that
+  names the method. It was a memory fault, which on Windows ended the program
+  on some new processors, with no panic to recover from.
+  **Every views file with a listing changes: run `go tool genx`.** `views` now
+  refuses a query named `Panic` there, whose constant would hide the function.
+- `views` refuses a query named `True` when it writes a file: its constant hid
+  the `true` of every getter of an enum that may be null (since v0.4.0), so the
+  file didn't compile.
 - `views` refuses a query named `Any` when it writes a file: its constant
   hid the `any` of every getter (since v0.5.0), so the file didn't compile.
 - `views` refuses a view whose column set has the name of an enum's constant,

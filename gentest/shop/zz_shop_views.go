@@ -24,6 +24,9 @@ var _ Listings = (*Queries)(nil)
 // that src selects, and how many rows its search and filters match (-1 when
 // the query sets NoTotal).
 func (q *Queries) ListShopOrderListView(ctx context.Context, src listing.Source) ([]ShopOrderListView, int64, error) {
+	if src == nil {
+		panic("models: ListShopOrderListView: src is nil")
+	}
 	lq := src.ListingQuery()
 	rowsSQL, countSQL, args, err := listing.Build(lq, "shop_order_list_view", []string{
 		"id",
@@ -81,6 +84,9 @@ func (q *Queries) ListShopOrderListView(ctx context.Context, src listing.Source)
 // that src selects, and how many rows its search and filters match (-1 when
 // the query sets NoTotal).
 func (q *Queries) ListShopPageView(ctx context.Context, src listing.Source) ([]ShopPageView, int64, error) {
+	if src == nil {
+		panic("models: ListShopPageView: src is nil")
+	}
 	lq := src.ListingQuery()
 	rowsSQL, countSQL, args, err := listing.Build(lq, "shop_page_view", []string{
 		"id",
@@ -134,6 +140,9 @@ func (q *Queries) ListShopPageView(ctx context.Context, src listing.Source) ([]S
 // that src selects, and how many rows its search and filters match (-1 when
 // the query sets NoTotal).
 func (q *Queries) ListShopKindsView(ctx context.Context, src listing.Source) ([]ShopKindsView, int64, error) {
+	if src == nil {
+		panic("models: ListShopKindsView: src is nil")
+	}
 	lq := src.ListingQuery()
 	rowsSQL, countSQL, args, err := listing.Build(lq, "shop_kinds_view", []string{
 		"id",
