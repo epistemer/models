@@ -211,10 +211,23 @@ func TestPackageForADirThatIsNotOne(t *testing.T) {
 }
 
 // TestNotReservedOutsideASCII: sqlc keeps letters outside ASCII in its Go
-// names, so a table "él10n" is "Él10n" in sqlc, not reserved.
+// names, so a table "\u00e9l10n" is "\u00c9l10n" in sqlc, not reserved.
 func TestNotReservedOutsideASCII(t *testing.T) {
-	in := request(t, "public", public(table("él10n", "id"), ""), "")
+	in := request(t, "public", public(table("\u00e9l10n", "id"), ""), "")
 	only(t, render(t, "labels", nil, in), "models/zz_models.labels.json")
+}
+
+// TestLetterOutsideASCIIInAValue: sqlc's Go name drops it, and the key and the
+// words keep it. The shop's schema has a symbol there: what sqlc writes for a
+// value can't be an escape, and no file holds such a letter.
+func TestLetterOutsideASCIIInAValue(t *testing.T) {
+	in := request(t, "public", public("", enum("payment_method", "caf\u00e9")), "")
+	got := string(only(t, render(t, "labels", nil, in), "models/zz_models.labels.json"))
+	for _, want := range []string{"\"enum.payment_method.caf\u00e9\"", "\"Caf\u00e9\"", `PaymentMethodCaf"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %s in\n%s", want, got)
+		}
+	}
 }
 
 // TestParamsWithoutRequest: parameters are checked on every run (§3).
@@ -286,8 +299,8 @@ func TestRefusals(t *testing.T) {
 				public(table("note", "id"), "")+`, {"name": "audit", "tables": [`+table("log", "id")+`], "enums": []}`, "")}
 		}, `models: schema "audit" has tables or enums; only the default schema "public" is supported`},
 		{"enum outside ASCII", nil, func(t *testing.T) []genxtest.Input {
-			return []genxtest.Input{request(t, "public", public("", enum("état", "a")), "")}
-		}, `models: enum "état": sqlc's Go name for it can't be derived`},
+			return []genxtest.Input{request(t, "public", public("", enum("\u00e9tat", "a")), "")}
+		}, "models: enum \"\u00e9tat\": sqlc's Go name for it can't be derived"},
 		{"enum with no Go name", nil, func(t *testing.T) []genxtest.Input {
 			return []genxtest.Input{request(t, "public", public("", enum("_", "a")), "")}
 		}, `models: enum "_": sqlc's Go name for it can't be derived`},
@@ -391,8 +404,8 @@ func TestViewsRefusals(t *testing.T) {
 		{"another engine", func(t *testing.T) genxtest.Input {
 			return engineRequest(t, "mysql", "public", public(table("order_view", "id"), ""), "")
 		}, `models: views need PostgreSQL; the request's engine is "mysql"`},
-		{"view outside ASCII", in(table("café_view", "id"), "", ""), `models: view "café_view": sqlc's Go name for it can't be derived`},
-		{"column outside ASCII", in(table("order_view", "prénom"), "", ""), `models: view "order_view" column "prénom": sqlc's Go name for it can't be derived`},
+		{"view outside ASCII", in(table("caf\u00e9_view", "id"), "", ""), "models: view \"caf\u00e9_view\": sqlc's Go name for it can't be derived"},
+		{"column outside ASCII", in(table("order_view", "pr\u00e9nom"), "", ""), "models: view \"order_view\" column \"pr\u00e9nom\": sqlc's Go name for it can't be derived"},
 		{"view with no columns", in(table("empty_view"), "", ""), `models: view "empty_view" has no columns`},
 		// zp's casing keeps these apart (Id, ID), so only views sees them.
 		{"two columns, one field", in(table("dup_view", "id", "ID"), "", ""), `models: view "dup_view": columns "id" and "ID" both give the field "ID"`},
@@ -528,7 +541,7 @@ func TestReadableValue(t *testing.T) {
 		enum("a",
 			"in_review", "credit-card", "bank/transfer", "cash:on:delivery",
 			"userID", "HTTPServer", "ABcDEf", "u2f", "level_3",
-			"café", "état", "!!", "", "__", "id",
+			"caf\u00e9", "\u00e9tat", "!!", "", "__", "id",
 		)+", "+enum("b", "inReview"),
 	), "")
 	raw := only(t, render(t, "labels", nil, in), "models/zz_models.labels.json")
@@ -560,8 +573,8 @@ func TestReadableValue(t *testing.T) {
 		{"enum.a.ABcDEf", "A Bc D Ef"},
 		{"enum.a.u2f", "U2f"},
 		{"enum.a.level_3", "Level 3"},
-		{"enum.a.café", "Café"},
-		{"enum.a.état", "état"},
+		{"enum.a.caf\u00e9", "Caf\u00e9"},
+		{"enum.a.\u00e9tat", "\u00e9tat"},
 		{"enum.a.!!", "!!"},
 		{"enum.a.", ""},
 		{"enum.a.__", "__"},
@@ -804,8 +817,8 @@ func TestReportRefusals(t *testing.T) {
 	}{
 		{name: "another engine", engine: "mysql", tables: note, query: query("FeesReport", ":many", day, total),
 			want: `models: query "FeesReport": a report's columns need PostgreSQL, and the request's engine is "mysql"; leave views out of the generators` + orRename},
-		{name: "a name outside ASCII", tables: note, query: query("CaféReport", ":many", day, total),
-			want: `models: query "CaféReport": a report's name has only ASCII letters, digits and _, and starts with no digit; rename it` + orRename},
+		{name: "a name outside ASCII", tables: note, query: query("Caf\u00e9Report", ":many", day, total),
+			want: "models: query \"Caf\u00e9Report\": a report's name has only ASCII letters, digits and _, and starts with no digit; rename it" + orRename},
 		{name: "a name that starts with a digit", tables: note, query: query("2FeesReport", ":many", day, total),
 			want: `models: query "2FeesReport": a report's name has only ASCII letters, digits and _, and starts with no digit; rename it` + orRename},
 		{name: "a name with a hyphen", tables: note, query: query("Daily-FeesReport", ":many", day, total),
@@ -822,8 +835,8 @@ func TestReportRefusals(t *testing.T) {
 			want: `models: query "FeesReport": its column 2 has no name; name it with AS` + orRename},
 		{name: "a column that is no identifier", tables: note, query: query("FeesReport", ":many", day, named("Total (EGP)")),
 			want: `models: query "FeesReport": its column "Total (EGP)" gives no Go identifier; name it with AS, in letters, digits and _` + orRename},
-		{name: "a column outside ASCII", tables: note, query: query("FeesReport", ":many", day, named("prénom")),
-			want: `models: query "FeesReport": its column "prénom" gives no Go identifier; name it with AS, in letters, digits and _` + orRename},
+		{name: "a column outside ASCII", tables: note, query: query("FeesReport", ":many", day, named("pr\u00e9nom")),
+			want: "models: query \"FeesReport\": its column \"pr\u00e9nom\" gives no Go identifier; name it with AS, in letters, digits and _" + orRename},
 		{name: "two columns, one name", tables: note, query: query("FeesReport", ":many", day, named("count"), named("count")),
 			want: `models: query "FeesReport": its columns "count" and "count" both give the field "Count"; name them apart with AS` + orRename},
 		{name: "two columns, one key", tables: note, query: query("FeesReport", ":many", named("id"), named("Id")),
@@ -867,7 +880,7 @@ func TestReportRefusals(t *testing.T) {
 				t.Errorf("message:\n%s\nwant it to contain:\n%s", f.msg, c.want)
 			}
 			render(t, "enums", params, in)
-			if !strings.Contains(c.want, "eesReport") && !strings.Contains(c.want, "CaféReport") {
+			if !strings.Contains(c.want, "eesReport") && !strings.Contains(c.want, "Caf\u00e9Report") {
 				return // the report itself is fine
 			}
 			without := engineRequest(t, engine, "public", public(c.tables, c.enums), "")

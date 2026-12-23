@@ -149,7 +149,7 @@ defs: |
     else error("models: \($what) gives \(tojson), which isn't a Go identifier") end;
 
   # sqlc_start: the start of sqlc's StructName for any name. Unlike
-  # struct_name it keeps letters outside ASCII, as sqlc does, so "él10n"
+  # struct_name it keeps letters outside ASCII, as sqlc does, so "\u00e9l10n"
   # isn't read as "L10n"; only the start matters here.
   def sqlc_start: gsub("[^\\p{L}\\p{Nd}]"; "_")
     | [splits("_") | if . == "id" then "ID" else (.[0:1] | ascii_upcase) + .[1:] end]

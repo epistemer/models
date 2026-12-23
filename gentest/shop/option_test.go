@@ -20,7 +20,7 @@ func TestOptions(t *testing.T) {
 			t.Errorf("%q has no label", o.Value())
 		}
 	}
-	want := []string{"credit-card", "bank/transfer", "cash:on:delivery", "pay-pal", "pay_pal", "!!", "value_5", "café", ""}
+	want := []string{"credit-card", "bank/transfer", "cash:on:delivery", "pay-pal", "pay_pal", "!!", "value_5", "caf§", ""}
 	if !slices.Equal(values, want) {
 		t.Errorf("values %q, want %q", values, want)
 	}

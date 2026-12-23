@@ -17,11 +17,11 @@ func TestGenerated(t *testing.T) { genxtest.AssertGenerated(t) }
 // the generated labels.
 func TestTranslated(t *testing.T) {
 	tr := i18ntest.New(t, i18n.Locale{Code: "en", NativeName: "English"})
-	if err := tr.CreateLocale(i18n.Locale{Code: "fr", NativeName: "Français"}); err != nil {
+	if err := tr.CreateLocale(i18n.Locale{Code: "fr", NativeName: "Fran\u00e7ais"}); err != nil {
 		t.Fatal(err)
 	}
 	for key, text := range map[string]string{
-		"enum.order_status.paid":             "payée",
+		"enum.order_status.paid":             "pay\u00e9e",
 		"table.shop_order":                   "Commande",
 		"table.shop_customer.Customer_Email": "Adresse e-mail",
 	} {
@@ -31,7 +31,7 @@ func TestTranslated(t *testing.T) {
 	}
 	fr := i18ntest.Context(t, tr, "fr")
 	for _, c := range []struct{ got, want string }{
-		{models.OrderStatusPaid.Label().T(fr), "payée"},
+		{models.OrderStatusPaid.Label().T(fr), "pay\u00e9e"},
 		{models.OrderStatusShipped.Label().T(fr), "Shipped"}, // not translated: the code's text
 		{models.L10nOrder.T(fr), "Commande"},
 		{models.L10nOrder_Status.T(fr), "Status"},
