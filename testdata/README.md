@@ -43,7 +43,7 @@ Table rows give the label's key, variable, path or text, as named.
 | A duplicate after replacement | `pay-pal` (index 3), `pay_pal` (index 4) | `PaymentMethodPayPal`, `PaymentMethodValue4` |
 | Nothing left after replacement | `!!` (index 5) | `PaymentMethodValue5` |
 | A value that collides with a number | `value_5` (index 6) | `PaymentMethodValue6` |
-| A letter outside ASCII in a value | `café` | `PaymentMethodCaf`; the key keeps `café` |
+| A character outside ASCII in a value | `caf§` | `PaymentMethodCaf`; the key keeps `caf§` |
 | An empty value | `''` (index 8) | `PaymentMethodValue8`; key `enum.payment_method.`, empty text |
 | An enum with no values | `no_values` | type `NoValues`, no labels; its `Label()` always returns nil |
 | The initialism `id` | type `id_kind`, values `id`, `user_id`, `uuid` | `IDKind`, `IDKindID`, `IDKindUserID`, `IDKindUuid` |

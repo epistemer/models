@@ -8,7 +8,7 @@ import (
 )
 
 func TestEnumTextMethods(t *testing.T) {
-	// Every value of PaymentMethod, including "", "café", "!!", round-trips.
+	// Every value of PaymentMethod, including "", "caf§", "!!", round-trips.
 	opts := shop.AllPaymentMethodOptions()
 	seen := make(map[string]bool, len(opts))
 	for _, o := range opts {
@@ -29,7 +29,7 @@ func TestEnumTextMethods(t *testing.T) {
 			t.Errorf("round-trip %q gave %q", v, got)
 		}
 	}
-	for _, want := range []string{"", "café", "!!"} {
+	for _, want := range []string{"", "caf§", "!!"} {
 		if !seen[want] {
 			t.Errorf("AllPaymentMethodOptions missing %q", want)
 		}
