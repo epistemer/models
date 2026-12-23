@@ -474,7 +474,7 @@ Rejected, after checking sqlc v1.29.0's mapping: `citext` and `name` as
   compiled too.
 - **Review 0005** by Gemini 4 Hydrogen (High), about 79k tokens: six
   findings, three accepted. The real catch: the `L10n` check would have
-  refused a table like `él10n`, because it read letters outside ASCII the
+  refused a table like `\u00e9l10n`, because it read letters outside ASCII the
   way `struct_name` does, not the way sqlc does.
 - **M3.2, zp on a copy** ([ADR 0004](adr/0004-zp-on-models.md)): the
   merged generators, with zp's prefix as a parameter, give all 995 of zp's
@@ -514,7 +514,7 @@ Rejected, after checking sqlc v1.29.0's mapping: `citext` and `name` as
   nested module pinning sqlc as a `tool`. A new CI job regenerates both and
   fails on any change, on all three OSes.
 - **Checked:** sqlc's own Go for `shop` and the spike's generators agree on
-  all 19 enum constants (numbered duplicates, an empty value, `café`, the
+  all 19 enum constants (numbered duplicates, an empty value, `caf\u00e9`, the
   `id` initialism, a leading digit), and `go vet` passes with i18n's
   generated Go.
 - **Found:** sqlc v1.29.0 parses SQL in WebAssembly, so it needs no cgo,

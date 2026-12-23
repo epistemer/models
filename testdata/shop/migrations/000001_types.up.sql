@@ -9,11 +9,11 @@ CREATE TYPE order_status AS ENUM ('pending', 'paid', 'shipped');
 -- isn't an ASCII letter or digit goes. 'pay-pal' and 'pay_pal' replace to
 -- the same name, so sqlc numbers the second (value_<index>). '!!' replaces
 -- to nothing and is numbered too; 'value_5' then collides with the number
--- '!!' took, and is numbered again. 'café' loses its é. The empty value
+-- '!!' took, and is numbered again. 'caf§' loses its §. The empty value
 -- (PostgreSQL allows one) is numbered like '!!'.
 CREATE TYPE payment_method AS ENUM (
   'credit-card', 'bank/transfer', 'cash:on:delivery',
-  'pay-pal', 'pay_pal', '!!', 'value_5', 'café', ''
+  'pay-pal', 'pay_pal', '!!', 'value_5', 'caf§', ''
 );
 
 -- The initialism id, in the type's name and in values.
