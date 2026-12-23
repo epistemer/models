@@ -1,10 +1,14 @@
 # Changelog
 
-## Unreleased
+## v0.8.0 (2026-12-23)
 
-Amendment A10, approved by epistemer on 2026-12-22 (ADR 0011). Additive: an
-app with no `:many` query whose name ends in `Report` gets the same files, but
-for the first fix below.
+Columns for reports, for arrays and for a program's own rows: amendments A10
+(ADR 0011), A11 and A12, approved by epistemer on 2026-12-22 and 2026-12-23.
+
+**When you upgrade:** run `go tool genx`, since every views file with a listing
+changes, and replace any `==` between two `column.Value`s.
+
+### Reports (A10)
 
 - **Column sets for reports.** `views` writes `<Query>Columns` for every
   `:many` query whose name ends in `Report`: the set a view gets, over the

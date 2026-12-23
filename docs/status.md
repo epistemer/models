@@ -24,8 +24,7 @@ taken for you, what's next, and what's waiting on you.
   writes an array's type.
 - **Not a fault, kept:** an array of 0 dimensions stays out of the set. sqlc
   writes them for columns of PostgreSQL's own catalog, whose field is no slice.
-- **Next:** ui's filter on such a column (its A24), then the root module's
-  next minor release with A11.
+- **Next:** tag `v0.8.0`, then ui's filter on such a column (its A24).
 
 ## 2026-12-22: columns of rows that no view has (A11)
 
@@ -42,7 +41,7 @@ taken for you, what's next, and what's waiting on you.
   declared); a zero time in a zone kept its zone beside `Null`. How they got in:
   `Of` reused `Field`, which reads what a database wrote. Why nothing caught
   them: its tests had one plain type of each kind. Each has a test now.
-- **Next:** the root module's next minor release.
+- **Next:** tag `v0.8.0`.
 
 ## 2026-12-22: no Arabic written in the repository
 
@@ -60,7 +59,7 @@ taken for you, what's next, and what's waiting on you.
 - **Asked by you:** approved on 2026-12-22, additive. A `:many` query whose
   name ends in `Report` gets `<Query>Columns`, as a view gets `<Type>Columns`
   ([ADR 0011](adr/0011-column-sets-for-reports.md), interface §11, A10).
-- **Landed (on a branch, not reviewed yet):** the `views` generator writes the
+- **Landed:** the `views` generator writes the
   sets, `labels` writes their labels as if each report were a view named after
   its query. The code that decides a column's kind is shared. The golden files
   passed unchanged before the fixtures gained a report, and a test keeps it
@@ -99,7 +98,8 @@ taken for you, what's next, and what's waiting on you.
   since A5: models reads it as Text and sqlc gives it `interface{}`. Leaving it
   out of the set would break an app that overrides the type, and models can't
   see overrides. It is in interface §7.
-- **Next:** a cross-model review (M12.2), then a tag for the root module.
+- **Reviewed** by Gemini (M12.2): five points, all fixed; clean at 68879d2.
+- **Next:** tag `v0.8.0`, for the root module alone.
 
 ## 2026-12-16: project skills for Claude and Gemini (docs and CI only)
 

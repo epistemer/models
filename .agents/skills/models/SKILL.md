@@ -5,8 +5,8 @@ description: How to use models (github.com/epistemer/models), neozp's generators
 
 # Using models
 
-Written for **models v0.7.0** (2026-12-11; the root module, unchanged
-since), **`migrate/v0.8.1`** (2026-12-14) and **`counter/v0.1.0`**
+Written for **models v0.8.0** (2026-12-23, A10 to A12: reports, a program's
+own rows, arrays), **`migrate/v0.8.1`** (2026-12-14) and **`counter/v0.1.0`**
 (2026-12-14), on genx `v0.2.0`, i18n `v0.2.0`, sqlc `v1.29.0` and, for
 `views` and `pgx`, pgx v5.7.0 or later. Look at the versions in the app's
 go.mod; if one is newer, read the repo's CHANGELOG.md (the nested modules
@@ -16,12 +16,12 @@ are tagged `migrate/vX.Y.Z` and `counter/vX.Y.Z`). The contract is
 disagree, the file wins. The why is ADR 0001, ADR 0005 for views, ADR 0006
 for the UI interfaces, ADR 0007 for column sets, ADR 0008 for reading any
 field type, ADR 0009 for migrations and seeds, ADR 0010 for counters and
-ADR 0011 for reports. What is marked A10, A11 or A12 is in no tag yet. A
+ADR 0011 for reports. What is marked A10, A11 or A12 needs v0.8.0. A
 complete app is `examples/shop`. The source is
 https://github.com/epistemer/models. Load the `i18n` skill too (models'
 labels are i18n keys), and the `genx` skill for the manifest.
 
-Release tags this skill is written for: `v0.7.0`, `counter/v0.1.0`, `migrate/v0.8.1`.
+Release tags this skill is written for: `v0.7.0`, `v0.8.0`, `counter/v0.1.0`, `migrate/v0.8.1`.
 
 ## The model
 
@@ -234,7 +234,7 @@ type Q interface { models.Querier; models.Listings }
   label.
 - Labels for a view's columns: `c.Status.Label`, or the `L10n<T>_<C>`
   variable.
-- **Rows by what another table has of them** (A12, after v0.7.0): hold it in
+- **Rows by what another table has of them** (A12, v0.8.0): hold it in
   the view as an array and filter with
   `{Column: c.Statuses.Name, Op: listing.Has, Value: models.OrderStatusPaid}`
   (`$n = ANY(col)`), never a query of the page's own. One value a filter; an
@@ -278,7 +278,7 @@ v := c.Note.Get(row) // column.Value{Null, Text, Int, Num, Bool, Time, Enum, Man
   (json, bytea, interval, an array of arrays, of `uuid` or of another kind, or
   of a text type sqlc doesn't read: `"char"`, an unsized `bpchar`, `pg_catalog.text`)
   are left out, named in a comment.
-- An array of text, integers or an enum is `column.Many` (A12, after v0.7.0):
+- An array of text, integers or an enum is `column.Many` (A12, v0.8.0):
   `c.Statuses.Elem` is its values' kind, `Options` an enum's, `Value.Many` the
   values, nulls left out; a null array is `Null`. Its getter is
   `column.Each(column.<Elem>, …)`. Two `column.Value`s don't compare with `==`.
