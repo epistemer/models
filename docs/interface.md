@@ -409,8 +409,8 @@ var OrderSummaryViewColumns = struct {
 - A null is `Value{Null: true}`: a nil pointer, pgtype's `Valid` false,
   or sqlc's `Null<Type>`.
 - An array of arrays, of `uuid`, of another type, or of `"char"`, an unsized
-  `bpchar`, or a text type written with its schema, as `pg_catalog.text` (sqlc
-  gives their values no Go type), an array column of PostgreSQL's own
+  `bpchar`, or `text`, `citext` or `name` written with its schema, as
+  `pg_catalog.text` (sqlc gives their values no Go type), an array column of PostgreSQL's own
   catalog (nor to it), and any other type
   (json, jsonb, bytea, interval, …), is left
   out, and the set's comment names it, with or without an override. It
