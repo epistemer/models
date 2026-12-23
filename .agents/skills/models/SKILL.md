@@ -168,6 +168,10 @@ makes `go mod tidy` fail. Run `go mod tidy -e`, then `go tool genx`, then
   handlers' §13.3 rule: `in_review` → `In Review`, `credit-card` →
   `Credit Card`, `userID` → `User ID`, `!!` and `""` stay as they are).
   Keys didn't change; edited English keeps its edit.
+- Name enum values in ASCII. sqlc drops any other character from the
+  constant's name, the key and the English text keep it, and it is written as
+  itself into generated files, where neozp's check refuses a letter outside
+  ASCII. What people read is the label, which the app's admins translate.
 - Use: `status.Label().T(ctx)`, `models.L10nOrder_Status.T(ctx)`. App
   code names the variable, never the key or path: a typo in a variable
   doesn't compile, a typo in `models.L10n("table.app_order.stauts")`
