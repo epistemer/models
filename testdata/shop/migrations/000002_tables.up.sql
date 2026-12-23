@@ -57,9 +57,10 @@ CREATE TABLE shop_page_view (
 );
 
 -- Column sets (interface §4.6, A4): a column of every kind, nullable and
--- not, and three of types no kind takes (an array, jsonb, interval), which
--- the set leaves out. gentest/shopptr reads the same columns through
--- sqlc's pointers and overrides (A5).
+-- not, arrays of text and of integers (A12), and those that no kind takes
+-- (jsonb, interval, an array of arrays, of uuid, of real, and of "char", for
+-- which sqlc has no Go type), which the set leaves out. gentest/shopptr reads
+-- the same columns through sqlc's pointers and overrides (A5).
 CREATE TABLE shop_kinds_view (
   id bigint PRIMARY KEY,
   name text NOT NULL,
@@ -77,5 +78,21 @@ CREATE TABLE shop_kinds_view (
   span interval,
   state order_status,
   tags text[],
-  meta jsonb
+  sizes smallint[] NOT NULL DEFAULT '{}',
+  meta jsonb,
+  grid integer[][],
+  refs uuid[],
+  ratios real[],
+  marks "char"[]
 );
+
+-- What other tables hold of a row, as arrays (A12): a customer's orders, as
+-- integers, their references, as text, and their statuses, as an enum. A
+-- customer with no order has empty orders and null statuses. sqlc needs the
+-- casts: it can't tell an aggregate's type.
+CREATE VIEW shop_customer_list_view AS
+  SELECT c.id, c.email,
+    ARRAY(SELECT o.id FROM shop_order o WHERE o.customer_id = c.id ORDER BY o.id)::bigint[] AS order_ids,
+    ARRAY(SELECT o.shop_ref FROM shop_order o WHERE o.customer_id = c.id ORDER BY o.id)::text[] AS refs,
+    (SELECT array_agg(o.status ORDER BY o.id) FROM shop_order o WHERE o.customer_id = c.id)::order_status[] AS statuses
+  FROM shop_customer c;

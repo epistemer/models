@@ -70,10 +70,13 @@ func TestListingSource(t *testing.T) {
 	}
 }
 
+// The generated function refuses it by itself. It was a memory fault, and on
+// Windows some new processors have no room for one on a test's small stack: it
+// ended the whole run, with nothing to recover (#35).
 func TestListingNilSourcePanics(t *testing.T) {
 	defer func() {
-		if recover() == nil {
-			t.Error("no panic")
+		if r := recover(); r != "models: ListShopPageView: src is nil" {
+			t.Errorf("panic %v", r)
 		}
 	}()
 	var q shop.Queries // never reaches the database
@@ -197,6 +200,99 @@ func TestListingFields(t *testing.T) {
 	if total != 2 || len(pages) != 2 || pages[0].Path != "/orders" ||
 		!pages[0].SeenAt.Time.Equal(time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)) {
 		t.Errorf("got %+v, %d", pages, total)
+	}
+}
+
+// registered is queries with every enum's array registered on each
+// connection, as an app's pool has it: pgx scans no []OrderStatus without.
+func registered(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	cfg := queries(t).Config()
+	cfg.AfterConnect = shop.RegisterTypes
+	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+// TestListingHas: a filter on an array column keeps the rows whose array
+// holds the value (A12). Customer 3 has no order: empty order_ids and refs,
+// null statuses.
+func TestListingHas(t *testing.T) {
+	db := &counting{DBTX: registered(t)}
+	q := shop.New(db)
+	c := shop.ShopCustomerListViewColumns
+	byID := []listing.Sort{{Column: c.ID.Name}}
+	has := func(column string, v any) []listing.Filter { return []listing.Filter{filter(column, listing.Has, v)} }
+	for _, tc := range []struct {
+		name    string
+		lq      listing.Query
+		ids     []int64
+		total   int64
+		counted bool
+	}{
+		{"no filter", listing.Query{Sort: byID}, []int64{1, 2, 3}, 3, false},
+		{"integers", listing.Query{Filters: has(c.OrderIds.Name, int64(12)), Sort: byID}, []int64{2}, 1, false},
+		{"integers, an int", listing.Query{Filters: has(c.OrderIds.Name, 10), Sort: byID}, []int64{1}, 1, false},
+		{"text", listing.Query{Filters: has(c.Refs.Name, "r-11"), Sort: byID}, []int64{1}, 1, false},
+		{"text, a whole value only", listing.Query{Filters: has(c.Refs.Name, "r-1"), Sort: byID}, nil, 0, false},
+		{"an enum, sqlc's type", listing.Query{Filters: has(c.Statuses.Name, shop.OrderStatusPending), Sort: byID}, []int64{1}, 1, false},
+		{"an enum, a string", listing.Query{Filters: has(c.Statuses.Name, "shipped"), Sort: byID}, []int64{2}, 1, false},
+		{"a value of several rows, a page", listing.Query{Filters: has(c.Statuses.Name, "paid"), Sort: byID, Limit: 1, Offset: 0}, []int64{1}, 2, true},
+		{"its next page", listing.Query{Filters: has(c.Statuses.Name, "paid"), Sort: byID, Limit: 1, Offset: 1}, []int64{2}, 2, true},
+		{"with another filter", listing.Query{Filters: append(has(c.Statuses.Name, "paid"), filter(c.ID.Name, listing.Gt, 1)), Sort: byID}, []int64{2}, 1, false},
+		{"a value no row has", listing.Query{Filters: has(c.OrderIds.Name, 99), Sort: byID}, nil, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db.counts = 0
+			rows, total, err := q.ListShopCustomerListView(t.Context(), tc.lq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []int64
+			for _, r := range rows {
+				got = append(got, r.ID)
+			}
+			if !slices.Equal(got, tc.ids) || total != tc.total || (db.counts > 0) != tc.counted {
+				t.Errorf("ids %v, total %d, %d counts; want %v, %d, counted %v", got, total, db.counts, tc.ids, tc.total, tc.counted)
+			}
+		})
+	}
+	// The rows' own values, read through the column set.
+	rows, _, err := q.ListShopCustomerListView(t.Context(), listing.Query{Sort: byID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := c.Statuses.Get(rows[0]); len(v.Many) != 2 || v.Many[0].Enum != shop.OrderStatusPaid || v.Many[1].Enum != shop.OrderStatusPending {
+		t.Errorf("customer 1's statuses %+v", v)
+	}
+	if ids, statuses := c.OrderIds.Get(rows[2]), c.Statuses.Get(rows[2]); ids.Null || len(ids.Many) != 0 || !statuses.Null {
+		t.Errorf("customer 3: order_ids %+v, statuses %+v, want none and null", ids, statuses)
+	}
+}
+
+// Has on a wrong column or with a wrong value is an error, as the other
+// comparisons' are: never rows.
+func TestListingHasErrors(t *testing.T) {
+	q := shop.New(registered(t))
+	c := shop.ShopCustomerListViewColumns
+	for _, tc := range []struct {
+		name string
+		f    listing.Filter
+		bad  bool // refused before PostgreSQL
+	}{
+		{"nil", filter(c.Refs.Name, listing.Has, nil), true},
+		{"a column of one value", filter(c.Email.Name, listing.Has, "ann@example.com"), false},
+		{"a value the enum doesn't have", filter(c.Statuses.Name, listing.Has, "bogus"), false},
+		{"text for integers", filter(c.OrderIds.Name, listing.Has, "ten"), false},
+		{"several values", filter(c.Refs.Name, listing.Has, []string{"r-10"}), false},
+	} {
+		rows, _, err := q.ListShopCustomerListView(t.Context(), listing.Query{Filters: []listing.Filter{tc.f}})
+		if err == nil || rows != nil || errors.Is(err, listing.ErrQuery) != tc.bad {
+			t.Errorf("%s: %d rows, err = %v, ErrQuery wanted %v", tc.name, len(rows), err, tc.bad)
+		}
 	}
 }
 

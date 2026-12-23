@@ -5,7 +5,12 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -211,10 +216,23 @@ func TestPackageForADirThatIsNotOne(t *testing.T) {
 }
 
 // TestNotReservedOutsideASCII: sqlc keeps letters outside ASCII in its Go
-// names, so a table "él10n" is "Él10n" in sqlc, not reserved.
+// names, so a table "\u00e9l10n" is "\u00c9l10n" in sqlc, not reserved.
 func TestNotReservedOutsideASCII(t *testing.T) {
-	in := request(t, "public", public(table("él10n", "id"), ""), "")
+	in := request(t, "public", public(table("\u00e9l10n", "id"), ""), "")
 	only(t, render(t, "labels", nil, in), "models/zz_models.labels.json")
+}
+
+// TestLetterOutsideASCIIInAValue: sqlc's Go name drops it, and the key and the
+// words keep it. The shop's schema has a symbol there: what sqlc writes for a
+// value can't be an escape, and no file holds such a letter.
+func TestLetterOutsideASCIIInAValue(t *testing.T) {
+	in := request(t, "public", public("", enum("payment_method", "caf\u00e9")), "")
+	got := string(only(t, render(t, "labels", nil, in), "models/zz_models.labels.json"))
+	for _, want := range []string{"\"enum.payment_method.caf\u00e9\"", "\"Caf\u00e9\"", `PaymentMethodCaf"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %s in\n%s", want, got)
+		}
+	}
 }
 
 // TestParamsWithoutRequest: parameters are checked on every run (§3).
@@ -286,8 +304,8 @@ func TestRefusals(t *testing.T) {
 				public(table("note", "id"), "")+`, {"name": "audit", "tables": [`+table("log", "id")+`], "enums": []}`, "")}
 		}, `models: schema "audit" has tables or enums; only the default schema "public" is supported`},
 		{"enum outside ASCII", nil, func(t *testing.T) []genxtest.Input {
-			return []genxtest.Input{request(t, "public", public("", enum("état", "a")), "")}
-		}, `models: enum "état": sqlc's Go name for it can't be derived`},
+			return []genxtest.Input{request(t, "public", public("", enum("\u00e9tat", "a")), "")}
+		}, "models: enum \"\u00e9tat\": sqlc's Go name for it can't be derived"},
 		{"enum with no Go name", nil, func(t *testing.T) []genxtest.Input {
 			return []genxtest.Input{request(t, "public", public("", enum("_", "a")), "")}
 		}, `models: enum "_": sqlc's Go name for it can't be derived`},
@@ -391,8 +409,8 @@ func TestViewsRefusals(t *testing.T) {
 		{"another engine", func(t *testing.T) genxtest.Input {
 			return engineRequest(t, "mysql", "public", public(table("order_view", "id"), ""), "")
 		}, `models: views need PostgreSQL; the request's engine is "mysql"`},
-		{"view outside ASCII", in(table("café_view", "id"), "", ""), `models: view "café_view": sqlc's Go name for it can't be derived`},
-		{"column outside ASCII", in(table("order_view", "prénom"), "", ""), `models: view "order_view" column "prénom": sqlc's Go name for it can't be derived`},
+		{"view outside ASCII", in(table("caf\u00e9_view", "id"), "", ""), "models: view \"caf\u00e9_view\": sqlc's Go name for it can't be derived"},
+		{"column outside ASCII", in(table("order_view", "pr\u00e9nom"), "", ""), "models: view \"order_view\" column \"pr\u00e9nom\": sqlc's Go name for it can't be derived"},
 		{"view with no columns", in(table("empty_view"), "", ""), `models: view "empty_view" has no columns`},
 		// zp's casing keeps these apart (Id, ID), so only views sees them.
 		{"two columns, one field", in(table("dup_view", "id", "ID"), "", ""), `models: view "dup_view": columns "id" and "ID" both give the field "ID"`},
@@ -406,6 +424,7 @@ func TestViewsRefusals(t *testing.T) {
 		{"relation named like a column set", in(table("order_view", "id")+", "+table("order_view_columns", "id"), "", ""), `models: view "order_view": its column set "OrderViewColumns" is already a query's, a relation's or an enum's Go name`},
 		{"query hiding context", in(table("order_view", "id"), "", `{"name": "Context"}`), `models: query "Context" gives sqlc the constant "context", which hides a name the views file uses`},
 		{"query hiding any", in(table("order_view", "id"), "", `{"name": "Any"}`), `models: query "Any" gives sqlc the constant "any", which hides a name the views file uses`},
+		{"query hiding panic", in(table("order_view", "id"), "", `{"name": "Panic"}`), `models: query "Panic" gives sqlc the constant "panic", which hides a name the views file uses`},
 		{"enum constant named like a column set", in(table("order_view", "id"), enum("order_view", "columns"), ""), `models: view "order_view": its column set "OrderViewColumns" is already a query's, a relation's or an enum's Go name`},
 		{"query named like an oxen method", in(table("oxen_view", "id"), "", `{"name": "ListOxView"}`), `models: query "ListOxView" clashes with the listing method of view "oxen_view"`},
 		{"enum named Listings", in(table("order_view", "id"), enum("listings", "a"), ""), `models: enum "listings" gives sqlc the Go name "Listings", which views declares`},
@@ -427,6 +446,66 @@ func TestViewsRefusals(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestEveryNameAFileUsesIsRefused: sqlc declares a constant for each query, and
+// one with the name of a package the file imports, or of a predeclared name it
+// uses, stops it from compiling. So each such name of the files as they are has
+// to be in the generator's list.
+func TestEveryNameAFileUsesIsRefused(t *testing.T) {
+	golden := func(name string) []byte {
+		b, err := os.ReadFile(filepath.Join("testdata", "golden", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	state, view := enum("state", "a"), table("order_view", "id")
+	report := query("GoodReport", ":many", day, col{name: "state", typ: "state"})
+	for _, c := range []struct {
+		name, generator, tables, queries string
+		file                             []byte
+	}{
+		{"views", "views", view, "", golden("shop-defaults_views.go.txt")},
+		{"a report alone", "views", "", report + ", ",
+			only(t, render(t, "views", nil, request(t, "public", public("", state), report)), "models/zz_models_views.go")},
+		{"enums", "enums", "", "", golden("shop-defaults_enums.go.txt")},
+		{"pgx", "pgx", "", "", golden("shop-defaults_pgx.go.txt")},
+	} {
+		file, err := parser.ParseFile(token.NewFileSet(), c.name, c.file, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		used := map[string]bool{}
+		for _, i := range file.Imports {
+			p := strings.Trim(i.Path.Value, `"`)
+			if base := path.Base(p); len(base) > 1 && base[0] == 'v' && base[1] <= '9' { // pgx/v5 is package pgx
+				p = path.Dir(p)
+			}
+			used[path.Base(p)] = true
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && types.Universe.Lookup(id.Name) != nil {
+				used[id.Name] = true
+			}
+			return true
+		})
+		if len(used) < 3 {
+			t.Errorf("%s: only %v found", c.name, used)
+		}
+		for name := range used {
+			if name == "_" {
+				continue
+			}
+			q := strings.ToUpper(name[:1]) + name[1:]
+			in := request(t, "public", public(c.tables, state), c.queries+fmt.Sprintf(`{"name": %q}`, q))
+			f := &failure{TB: t}
+			genxtest.RenderParams(f, root, c.generator, nil, in)
+			if want := fmt.Sprintf(`gives sqlc the constant %q, which hides a name`, name); !strings.Contains(f.msg, want) {
+				t.Errorf("%s: the file uses %s, and a query named %s isn't refused: %q", c.name, name, q, f.msg)
+			}
+		}
 	}
 }
 
@@ -528,7 +607,7 @@ func TestReadableValue(t *testing.T) {
 		enum("a",
 			"in_review", "credit-card", "bank/transfer", "cash:on:delivery",
 			"userID", "HTTPServer", "ABcDEf", "u2f", "level_3",
-			"café", "état", "!!", "", "__", "id",
+			"caf\u00e9", "\u00e9tat", "!!", "", "__", "id",
 		)+", "+enum("b", "inReview"),
 	), "")
 	raw := only(t, render(t, "labels", nil, in), "models/zz_models.labels.json")
@@ -560,8 +639,8 @@ func TestReadableValue(t *testing.T) {
 		{"enum.a.ABcDEf", "A Bc D Ef"},
 		{"enum.a.u2f", "U2f"},
 		{"enum.a.level_3", "Level 3"},
-		{"enum.a.café", "Café"},
-		{"enum.a.état", "état"},
+		{"enum.a.caf\u00e9", "Caf\u00e9"},
+		{"enum.a.\u00e9tat", "\u00e9tat"},
 		{"enum.a.!!", "!!"},
 		{"enum.a.", ""},
 		{"enum.a.__", "__"},
@@ -644,6 +723,52 @@ func TestWithoutReports(t *testing.T) {
 		}
 		if got := only(t, render(t, c.generator, nil, in), c.file); !bytes.Equal(got, before) {
 			t.Errorf("%s: without reports, got:\n%s", c.generator, got)
+		}
+	}
+}
+
+// TestArrays: the arrays that get a column (§4.6, A12), in a view and in a
+// report, by how sqlc v1.29.0 writes their type: in a view its schema is part
+// of the name. Every other one is left out, since sqlc's field is no slice
+// that column.Each reads, and the package would panic when it is initialized.
+func TestArrays(t *testing.T) {
+	for _, tc := range []struct {
+		schema, name string
+		dims         int
+		want         string // the kind of its values, or how the comment writes it
+	}{
+		{"", "text", 1, "column.Text"},
+		{"pg_catalog", "varchar", 1, "column.Text"},
+		{"pg_catalog", "bpchar", 1, "column.Text"},
+		{"", "citext", 1, "column.Text"},
+		{"pg_catalog", "int8", 1, "column.Integer"},
+		{"", "mood", 1, "column.Enum"},
+		{"public", "mood", 1, "column.Enum"},
+		{"", "text", 2, "text[][]"},
+		{"", "text", 0, "text"},   // sqlc's field is no slice
+		{"", "_int2", 0, "_int2"}, // pg_constraint.conkey
+		{"", "uuid", 1, "uuid[]"},
+		{"", "date", 1, "date[]"},
+		{"", "char", 1, "char[]"},
+		{"pg_catalog", "char", 1, "char[]"},
+		{"pg_catalog", "text", 1, "text[]"},
+		{"", "varchar", 1, "varchar[]"},
+		{"", "bpchar", 1, "bpchar[]"},
+	} {
+		column := func(schema, name string) string {
+			return fmt.Sprintf(`{"name": "xs", "not_null": true, "is_array": true, "array_dims": %d, "type": {"schema": %q, "name": %q}}`, tc.dims, schema, name)
+		}
+		flat := tc.name
+		if tc.schema != "" {
+			flat = tc.schema + "." + tc.name
+		}
+		in := request(t, "public",
+			public(fmt.Sprintf(`{"rel": {"name": "toy_view"}, "comment": "", "columns": [%s]}`, column("", flat)), enum("mood", "happy")),
+			fmt.Sprintf(`{"name": "ToysReport", "cmd": ":many", "columns": [%s, %s]}`, day.json(), column(tc.schema, tc.name)))
+		views := string(only(t, render(t, "views", nil, in), "models/zz_models_views.go"))
+		getters, left := "column.Each("+tc.want+",", "xs ("+tc.want+")"
+		if n := strings.Count(views, getters) + strings.Count(views, left); n != 2 {
+			t.Errorf("%s with %d dimensions: want %s in the view's set and in the report's:\n%s", flat, tc.dims, tc.want, views)
 		}
 	}
 }
@@ -804,8 +929,8 @@ func TestReportRefusals(t *testing.T) {
 	}{
 		{name: "another engine", engine: "mysql", tables: note, query: query("FeesReport", ":many", day, total),
 			want: `models: query "FeesReport": a report's columns need PostgreSQL, and the request's engine is "mysql"; leave views out of the generators` + orRename},
-		{name: "a name outside ASCII", tables: note, query: query("CaféReport", ":many", day, total),
-			want: `models: query "CaféReport": a report's name has only ASCII letters, digits and _, and starts with no digit; rename it` + orRename},
+		{name: "a name outside ASCII", tables: note, query: query("Caf\u00e9Report", ":many", day, total),
+			want: "models: query \"Caf\u00e9Report\": a report's name has only ASCII letters, digits and _, and starts with no digit; rename it" + orRename},
 		{name: "a name that starts with a digit", tables: note, query: query("2FeesReport", ":many", day, total),
 			want: `models: query "2FeesReport": a report's name has only ASCII letters, digits and _, and starts with no digit; rename it` + orRename},
 		{name: "a name with a hyphen", tables: note, query: query("Daily-FeesReport", ":many", day, total),
@@ -822,8 +947,8 @@ func TestReportRefusals(t *testing.T) {
 			want: `models: query "FeesReport": its column 2 has no name; name it with AS` + orRename},
 		{name: "a column that is no identifier", tables: note, query: query("FeesReport", ":many", day, named("Total (EGP)")),
 			want: `models: query "FeesReport": its column "Total (EGP)" gives no Go identifier; name it with AS, in letters, digits and _` + orRename},
-		{name: "a column outside ASCII", tables: note, query: query("FeesReport", ":many", day, named("prénom")),
-			want: `models: query "FeesReport": its column "prénom" gives no Go identifier; name it with AS, in letters, digits and _` + orRename},
+		{name: "a column outside ASCII", tables: note, query: query("FeesReport", ":many", day, named("pr\u00e9nom")),
+			want: "models: query \"FeesReport\": its column \"pr\u00e9nom\" gives no Go identifier; name it with AS, in letters, digits and _" + orRename},
 		{name: "two columns, one name", tables: note, query: query("FeesReport", ":many", day, named("count"), named("count")),
 			want: `models: query "FeesReport": its columns "count" and "count" both give the field "Count"; name them apart with AS` + orRename},
 		{name: "two columns, one key", tables: note, query: query("FeesReport", ":many", named("id"), named("Id")),
@@ -867,7 +992,7 @@ func TestReportRefusals(t *testing.T) {
 				t.Errorf("message:\n%s\nwant it to contain:\n%s", f.msg, c.want)
 			}
 			render(t, "enums", params, in)
-			if !strings.Contains(c.want, "eesReport") && !strings.Contains(c.want, "CaféReport") {
+			if !strings.Contains(c.want, "eesReport") && !strings.Contains(c.want, "Caf\u00e9Report") {
 				return // the report itself is fine
 			}
 			without := engineRequest(t, engine, "public", public(c.tables, c.enums), "")

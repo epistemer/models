@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -402,7 +403,7 @@ func TestField(t *testing.T) {
 				}
 				return
 			}
-			if got != tc.want {
+			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("got %+v, want %+v", got, tc.want)
 			}
 		})
@@ -433,6 +434,15 @@ func TestFieldPanics(t *testing.T) {
 			column.Field(column.Enum, func(v string) any { return v })
 		})
 		if msg != "column: Field doesn't read enums; generated enum getters read the field themselves" {
+			t.Errorf("panic = %q", msg)
+		}
+	})
+
+	t.Run("init many kind", func(t *testing.T) {
+		msg := catchPanic(func() {
+			column.Field(column.Many, func(v fakeText) any { return v })
+		})
+		if msg != "column: Field doesn't read arrays; Each does" {
 			t.Errorf("panic = %q", msg)
 		}
 	})

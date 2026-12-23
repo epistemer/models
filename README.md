@@ -134,6 +134,12 @@ To embed the listing methods in your own interface next to sqlc's
 `Querier`, set sqlc's `emit_interface: true`:
 `type Q interface { models.Querier; models.Listings }`.
 
+**Arrays.** A view can hold what other tables have of a row as an array of
+text, integers or an enum. `listing.Has` keeps the rows whose array holds a
+value: `{Column: c.Statuses.Name, Op: listing.Has, Value: models.OrderStatusPaid}`
+for the customers with a paid order. Cast an aggregate, or sqlc can't tell
+its type: `ARRAY(SELECT o.status FROM …)::order_status[] AS statuses`.
+
 **Reports.** A `:many` query whose name ends in `Report` gets
 `<Query>Columns`, the column set a view gets, with labels for its title and
 columns. You run the query yourself. It needs two columns or more, each with a

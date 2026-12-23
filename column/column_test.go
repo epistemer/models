@@ -16,7 +16,7 @@ func TestUUID(t *testing.T) {
 }
 
 func TestKindString(t *testing.T) {
-	for k, want := range map[column.Kind]string{column.Text: "text", column.Enum: "enum", 0: "unknown", 99: "unknown"} {
+	for k, want := range map[column.Kind]string{column.Text: "text", column.Enum: "enum", column.Many: "many", 0: "unknown", 99: "unknown"} {
 		if got := k.String(); got != want {
 			t.Errorf("%d.String() = %q, want %q", k, got, want)
 		}

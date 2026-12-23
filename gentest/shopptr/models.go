@@ -169,7 +169,7 @@ const (
 	PaymentMethodValue4         PaymentMethod = "pay_pal"
 	PaymentMethodValue5         PaymentMethod = "!!"
 	PaymentMethodValue6         PaymentMethod = "value_5"
-	PaymentMethodCaf            PaymentMethod = "café"
+	PaymentMethodCaf            PaymentMethod = "caf§"
 	PaymentMethodValue8         PaymentMethod = ""
 )
 
@@ -290,6 +290,14 @@ type ShopCustomer struct {
 	SecondFactor Null_2faMethod
 }
 
+type ShopCustomerListView struct {
+	ID       int64
+	Email    string
+	OrderIds []int64
+	Refs     []string
+	Statuses []OrderStatus
+}
+
 type ShopKindsView struct {
 	ID     ids.KindID
 	Name   string
@@ -306,8 +314,13 @@ type ShopKindsView struct {
 	Seen   *time.Time
 	Span   *time.Duration
 	State  NullOrderStatus
-	Tags   []string
+	Tags   []*string
+	Sizes  []int16
 	Meta   []byte
+	Grid   [][]int32
+	Refs   []uuid.UUID
+	Ratios []float32
+	Marks  []interface{}
 }
 
 type ShopOrder struct {

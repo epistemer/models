@@ -1,21 +1,22 @@
 ---
 name: models
-description: How to use models (github.com/epistemer/models), neozp's generators for database models that sqlc generates. Use it when adding labels, enum Label()/Value()/MarshalText()/UnmarshalText() methods and option lists (option.SelectOption, option.Static) or view listings (List<Type> with a listing.Source or listing.Query: search, filters, sort, paging, total) to an app's sqlc models, building a table or form package on models' interfaces (option.SelectOption, listing.Source, listing.Labeler), writing the sqlc.yaml gen json block (with emit_pointers_for_null_types and overrides such as decimal.Decimal or time.Time, which column sets read through column.Field) or the genx.yaml entries for models (labels, enums, views, pgx with RegisterTypes for pgxpool's AfterConnect, the dir, package and table_prefix parameters), running database migrations and seeds (the nested module models/migrate: migrate.New, Up, To, Force, Status, Seed with Run and Ended for the app's after-commit hooks, ErrDirty, ErrAhead, ErrNotCurrent; migratetest.Pool, RoundTrip, Fixtures; golang-migrate files as sqlc's schema), keeping a count and a sum per subject, name and day or month in the app's transaction (the nested module models/counter: counter.Schema, Get, Add, Lock for a limit check, Key, Subject, Value, Span Day/Month, Period, ParsePeriod, In and Calendar, ErrKey, ErrSpan, ErrPeriod), declaring listing column names, seed names and counter names once as typed Go values instead of repeated strings, writing a report as a :many query whose name ends in Report, which gets a column set <Query>Columns, reading what models generates (keys table.<table>.<T>_<C>, enum.<enum>.<value>, L10n variables, L10n(path), <Type>Columns), or fixing one of its refusals.
+description: How to use models (github.com/epistemer/models), neozp's generators for database models that sqlc generates. Use it when adding labels, enum Label()/Value()/MarshalText()/UnmarshalText() methods and option lists (option.SelectOption, option.Static) or view listings (List<Type> with a listing.Source or listing.Query: search, filters, sort, paging, total, and listing.Has for a filter on a view's array column) to an app's sqlc models, building a table or form package on models' interfaces (option.SelectOption, listing.Source, listing.Labeler), writing the sqlc.yaml gen json block (with emit_pointers_for_null_types and overrides such as decimal.Decimal or time.Time, which column sets read through column.Field) or the genx.yaml entries for models (labels, enums, views, pgx with RegisterTypes for pgxpool's AfterConnect, the dir, package and table_prefix parameters), running database migrations and seeds (the nested module models/migrate: migrate.New, Up, To, Force, Status, Seed with Run and Ended for the app's after-commit hooks, ErrDirty, ErrAhead, ErrNotCurrent; migratetest.Pool, RoundTrip, Fixtures; golang-migrate files as sqlc's schema), keeping a count and a sum per subject, name and day or month in the app's transaction (the nested module models/counter: counter.Schema, Get, Add, Lock for a limit check, Key, Subject, Value, Span Day/Month, Period, ParsePeriod, In and Calendar, ErrKey, ErrSpan, ErrPeriod), declaring listing column names, seed names and counter names once as typed Go values instead of repeated strings, writing a report as a :many query whose name ends in Report, which gets a column set <Query>Columns, reading what models generates (keys table.<table>.<T>_<C>, enum.<enum>.<value>, L10n variables, L10n(path), <Type>Columns), or fixing one of its refusals.
 ---
 
 # Using models
 
-Written for **models v0.8.0** (2026-12-23, A10: reports), **`migrate/v0.8.1`** (2026-12-14) and **`counter/v0.1.0`**
+Written for **models v0.8.0** (2026-12-23, A10 to A12: reports, a program's
+own rows, arrays), **`migrate/v0.8.1`** (2026-12-14) and **`counter/v0.1.0`**
 (2026-12-14), on genx `v0.2.0`, i18n `v0.2.0`, sqlc `v1.29.0` and, for
 `views` and `pgx`, pgx v5.7.0 or later. Look at the versions in the app's
 go.mod; if one is newer, read the repo's CHANGELOG.md (the nested modules
 are tagged `migrate/vX.Y.Z` and `counter/vX.Y.Z`). The contract is
 [docs/interface.md](https://github.com/epistemer/models/blob/main/docs/interface.md)
-(locked 2026-11-14, amendments A1–A10); when this skill and that file
+(locked 2026-11-14, amendments A1–A12); when this skill and that file
 disagree, the file wins. The why is ADR 0001, ADR 0005 for views, ADR 0006
 for the UI interfaces, ADR 0007 for column sets, ADR 0008 for reading any
 field type, ADR 0009 for migrations and seeds, ADR 0010 for counters and
-ADR 0011 for reports. What is marked A10 needs v0.8.0. A
+ADR 0011 for reports. What is marked A10, A11 or A12 needs v0.8.0. A
 complete app is `examples/shop`. The source is
 https://github.com/epistemer/models. Load the `i18n` skill too (models'
 labels are i18n keys), and the `genx` skill for the manifest.
@@ -167,6 +168,10 @@ makes `go mod tidy` fail. Run `go mod tidy -e`, then `go tool genx`, then
   handlers' §13.3 rule: `in_review` → `In Review`, `credit-card` →
   `Credit Card`, `userID` → `User ID`, `!!` and `""` stay as they are).
   Keys didn't change; edited English keeps its edit.
+- Name enum values in ASCII. sqlc drops any other character from the
+  constant's name, the key and the English text keep it, and it is written as
+  itself into generated files, where neozp's check refuses a letter outside
+  ASCII. What people read is the label, which the app's admins translate.
 - Use: `status.Label().T(ctx)`, `models.L10nOrder_Status.T(ctx)`. App
   code names the variable, never the key or path: a typo in a variable
   doesn't compile, a typo in `models.L10n("table.app_order.stauts")`
@@ -197,16 +202,16 @@ type Q interface { models.Querier; models.Listings }
 ```
 
 - Package `github.com/epistemer/models/listing`: `Query`, `Filter`, `Op`
-  (`Eq Ne Lt Le Gt Ge`), `Sort`, `Build` (for generated code), `ErrQuery`,
+  (`Eq Ne Lt Le Gt Ge`, and `Has` for an array), `Sort`, `Build` (for generated code), `ErrQuery`,
   `Source` (`ListingQuery() Query`; a table implements it with its own
-  state; must not be nil) and `Labeler`
+  state; a nil one panics) and `Labeler`
   (`LabelOf(ctx, id string) (string, bool, error)`: the text of the id a
   link column is filtered by, once per filter per request; rows get their
   text from the view's joins; the app implements it, nothing generates it).
 - Column names are SQL names, checked against the view's columns: an
   unknown one is `ErrQuery`, never SQL, but only at run time. Write
-  `c.Status.Name`, not `"status"`. A column the set leaves out (an array,
-  json) has no field; declare its name once as a package-level const. So are a search without
+  `c.Status.Name`, not `"status"`. A column the set leaves out (json,
+  bytea) has no field; declare its name once as a package-level const. So are a search without
   `SearchIn`, a nil value (typed nils too; `IS NULL` isn't supported yet),
   a negative limit or offset. A non-nil value the driver encodes as NULL
   (`pgtype.Text{}`, `sql.NullString{}`) gives `col = NULL`: no rows.
@@ -229,6 +234,14 @@ type Q interface { models.Querier; models.Listings }
   label.
 - Labels for a view's columns: `c.Status.Label`, or the `L10n<T>_<C>`
   variable.
+- **Rows by what another table has of them** (A12, v0.8.0): hold it in
+  the view as an array and filter with
+  `{Column: c.Statuses.Name, Op: listing.Has, Value: models.OrderStatusPaid}`
+  (`$n = ANY(col)`), never a query of the page's own. One value a filter; an
+  empty or null array holds none. In the view: cast it
+  (`ARRAY(SELECT o.status …)::order_status[]`), or sqlc types it
+  `interface{}` and the set leaves it out; keep nulls out of it, which
+  `[]string` can't scan; an array of an enum needs `RegisterTypes`.
 - Not yet: `IN`, `IS NULL`, joins, building a `Query` from an HTTP request
   (the future admin-table package's job).
 
@@ -256,14 +269,20 @@ hand-written empty-key label type.
 c := models.OrderListViewColumns // import "github.com/epistemer/models/column"
 c.Status.Name     // "status", the SQL name
 c.Status.Label    // L10nOrderListView_Status
-c.Status.Kind     // column.Enum (Text, Integer, Number, Bool, Date, Time, Enum)
+c.Status.Kind     // column.Enum (Text, Integer, Number, Bool, Date, Time, Enum, Many)
 c.Status.Options  // AllOrderStatusOptions()
-v := c.Note.Get(row) // column.Value{Null, Text, Int, Num, Bool, Time, Enum}
+v := c.Note.Get(row) // column.Value{Null, Text, Int, Num, Bool, Time, Enum, Many}
 ```
 
-- One field per column a kind takes, named as the row's field. Arrays and
-  other types (json, bytea, interval) are left out, named in a comment.
-- Every getter but an enum's is
+- One field per column a kind takes, named as the row's field. Other types
+  (json, bytea, interval, an array of arrays, of `uuid` or of another kind, or
+  of a text type sqlc doesn't read: `"char"`, an unsized `bpchar`, `pg_catalog.text`)
+  are left out, named in a comment.
+- An array of text, integers or an enum is `column.Many` (A12, v0.8.0):
+  `c.Statuses.Elem` is its values' kind, `Options` an enum's, `Value.Many` the
+  values, nulls left out; a null array is `Null`. Its getter is
+  `column.Each(column.<Elem>, …)`. Two `column.Value`s don't compare with `==`.
+- Every other getter but an enum's is
   `column.Field(column.<Kind>, func(r <Type>) any { return r.<Field> })`
   (v0.5.0). It learns the field's Go type once, at package init, and reads
   pgtype types, `*T` from `emit_pointers_for_null_types`, and override
@@ -280,7 +299,16 @@ v := c.Note.Get(row) // column.Value{Null, Text, Int, Num, Bool, Time, Enum}
   `Text` "infinity" or "-infinity". `date` is midnight UTC. `interval`
   takes no kind, even as `time.Duration`.
 - A column holds what the schema knows; searchable, sortable, filter are
-  the table package's (ui's `tables.Col`). Build one by hand for a test.
+  the table package's (ui's `tables.Col`).
+- Rows that **no table holds** (a worked-out price's steps, an import's answer):
+  `column.Of(l10nStep, func(s Step) string { return s.Name })` (A11). **What
+  the database holds always gets a view**, even when Go has the rows already:
+  `column.Of(l10nQty, func(l models.OrderLine) int32 { return l.Qty })` is wrong,
+  and `order_line_view` with `models.OrderLineViewColumns.Qty` is right.
+  The label's key is the name and the returned type the kind; a nil pointer, a
+  nil option and a zero time are null. A named type is read as Go stores it,
+  not through its `Value()`; convert a `uint` or `uint64`, which panics.
+  Rows to search or sort are a view's.
 - An `overrides` entry on an enum column or enum type breaks the enum
   getter (compile error); everything else sqlc generates is read.
 - A `"char"` column (PostgreSQL's one-byte type, not `char(n)`) panics at
@@ -523,8 +551,8 @@ a `_view` name or column outside printable ASCII; a view with no columns;
 two columns or two views with one Go name (`id`/`ID`); a query named
 `List<Type>`; an enum typed `Listings`; a `<Type>Columns` that is already a
 query's, relation's or enum's Go name; a query whose constant hides
-`listing`, `column`, `context`, `append`, `len`, `nil`, `int64`, `string`, `error`
-or `any` (a query named `Len`). `views` only, for a report (A10; each message
+`listing`, `column`, `context`, `append`, `len`, `nil`, `int64`, `string`, `error`,
+`any`, `panic` or `true` (a query named `Len`). `views` only, for a report (A10; each message
 ends with "or give the query a name that doesn't end in \"Report\""): another
 engine; a name outside ASCII; `sqlc.embed`; fewer than two columns; a column
 with no name, or a name that gives no Go identifier; two columns with one

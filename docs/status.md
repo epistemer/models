@@ -3,6 +3,57 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-22: columns that hold several values (A12)
+
+- **Landed:** `column.Many`, `Column.Elem`, `Value.Many` and `column.Each`;
+  `listing.Has`; the `views` generator writes a column for an array of text,
+  integers or an enum. Tested on PostgreSQL with empty arrays, null ones and
+  nulls inside. An app's list pages found it: filters by a record that
+  another table links to.
+- **Decided by you (2026-12-23):** the filter is welcome, and `column.Value` no
+  longer compares with `==` ("Accept it"). N1 to N6 in interface §11, A12, were
+  decided for you.
+- **Fixed in review, before it merged:** an array of `pg_catalog."char"` in a
+  view got a column, and the models package panicked when it was initialized; a
+  nil pointer among options was a value that panics when it is used; `Field`
+  took the kind Many for a `driver.Valuer` and failed on a row. How they got
+  in: the types sqlc has no Go type for were a list of those met so far, and
+  each nil was looked for at one level only. Why nothing caught them: the
+  fixture writes its types without a schema, and the tests had no such nil. The
+  generator now lists what sqlc does read, and `TestArrays` has each way sqlc
+  writes an array's type.
+- **Not a fault, kept:** an array of 0 dimensions stays out of the set. sqlc
+  writes them for columns of PostgreSQL's own catalog, whose field is no slice.
+- **Next:** tag `v0.8.0`, then ui's filter on such a column (its A24).
+
+## 2026-12-22: columns of rows that no view has (A11)
+
+- **Landed:** `column.Of`, for tables whose rows a program works out. An app's
+  pages found it: 9 tables, each with its columns written out.
+- **Decided by you (2026-12-23):** it stays in models (O1): "Keep it in models".
+  What the database holds always gets a view (O6); the interface and the skill
+  say so, with an example of what must not use `Of`. O2 to O5 were decided for
+  you.
+- **Fixed in review, before it merged:** a nil function was found only when a
+  row was read; a named string or integer with a `Value` method was read
+  through it, so its column could fail or be null on some rows; a `uint64` past
+  int64 turned negative (`uint` and `uint64` are now refused where the column is
+  declared); a zero time in a zone kept its zone beside `Null`. How they got in:
+  `Of` reused `Field`, which reads what a database wrote. Why nothing caught
+  them: its tests had one plain type of each kind. Each has a test now.
+- **Next:** tag `v0.8.0`.
+
+## 2026-12-22: no Arabic written in the repository
+
+- **Asked by you:** no Arabic letter in the code, and the English written
+  beside one goes with it (2026-12-22).
+- **Landed:** the translations test of the generated labels makes a translation from the
+  label's own text (`translated`), and finds the keys through the labels
+  instead of writing their names again.
+- **How it got in:** the test wrote a second language by hand, and nothing
+  looked for it. neozp's `tools/agents/check` now does.
+- No change to the exported API.
+
 ## 2026-12-22: A10, column sets for reports (M12.1)
 
 - **Asked by you:** approved on 2026-12-22, additive. A `:many` query whose
@@ -464,7 +515,7 @@ Rejected, after checking sqlc v1.29.0's mapping: `citext` and `name` as
   compiled too.
 - **Review 0005** by Gemini 4 Hydrogen (High), about 79k tokens: six
   findings, three accepted. The real catch: the `L10n` check would have
-  refused a table like `él10n`, because it read letters outside ASCII the
+  refused a table like `\u00e9l10n`, because it read letters outside ASCII the
   way `struct_name` does, not the way sqlc does.
 - **M3.2, zp on a copy** ([ADR 0004](adr/0004-zp-on-models.md)): the
   merged generators, with zp's prefix as a parameter, give all 995 of zp's
@@ -504,7 +555,7 @@ Rejected, after checking sqlc v1.29.0's mapping: `citext` and `name` as
   nested module pinning sqlc as a `tool`. A new CI job regenerates both and
   fails on any change, on all three OSes.
 - **Checked:** sqlc's own Go for `shop` and the spike's generators agree on
-  all 19 enum constants (numbered duplicates, an empty value, `café`, the
+  all 19 enum constants (numbered duplicates, an empty value, `caf\u00e9`, the
   `id` initialism, a leading digit), and `go vet` passes with i18n's
   generated Go.
 - **Found:** sqlc v1.29.0 parses SQL in WebAssembly, so it needs no cgo,

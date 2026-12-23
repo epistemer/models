@@ -8,6 +8,9 @@ import (
 	"github.com/epistemer/models/gentest/shop"
 )
 
+// translated is a translation of a label's text: anything but the text itself.
+func translated(text string) string { return "ar: " + text }
+
 // TestTranslations sets translations on generated keys and reads them back
 // through Label(), the variables and L10n(path) (roadmap M2.3).
 func TestTranslations(t *testing.T) {
@@ -15,15 +18,18 @@ func TestTranslations(t *testing.T) {
 	if err := tr.CreateLocale(i18n.Locale{Code: "ar", NativeName: "Arabic", RTL: true}); err != nil {
 		t.Fatal(err)
 	}
-	for key, text := range map[string]string{
-		"enum.order_status.paid":      "مدفوع",
-		"enum.payment_method.pay_pal": "باي بال",
-		"table.shop_order_line":       "سطر الطلب",
-		"table.shop_order_summary":    "ملخص الطلبات",
-		"table.shop_order.Order_Ref":  "المرجع",
+	for _, l := range []i18n.TKer{
+		shop.OrderStatusPaid.Label(),
+		shop.PaymentMethodValue4.Label(),
+		shop.L10nOrderLine,
+		shop.L10n("table.shop_order_summary"),
+		shop.L10nOrder_Ref,
 	} {
-		if err := tr.Set("ar", key, text); err != nil {
-			t.Fatalf("Set(%q): %v", key, err)
+		if l == nil {
+			continue // the table below says which one
+		}
+		if err := tr.Set("ar", l.K(), translated(l.T(t.Context()))); err != nil {
+			t.Fatalf("Set(%q): %v", l.K(), err)
 		}
 	}
 	ar := i18ntest.Context(t, tr, "ar")
@@ -35,14 +41,14 @@ func TestTranslations(t *testing.T) {
 		key    string
 		ar, en string
 	}{
-		{"enum value through Label", shop.OrderStatusPaid.Label(), "enum.order_status.paid", "مدفوع", "Paid"},
-		{"numbered duplicate", shop.PaymentMethodValue4.Label(), "enum.payment_method.pay_pal", "باي بال", "Pay Pal"},
+		{"enum value through Label", shop.OrderStatusPaid.Label(), "enum.order_status.paid", translated("Paid"), "Paid"},
+		{"numbered duplicate", shop.PaymentMethodValue4.Label(), "enum.payment_method.pay_pal", translated("Pay Pal"), "Pay Pal"},
 		{"the value it duplicates", shop.PaymentMethodPayPal.Label(), "enum.payment_method.pay-pal", "Pay Pal", "Pay Pal"},
 		{"empty value", shop.PaymentMethodValue8.Label(), "enum.payment_method.", "", ""},
-		{"table variable", shop.L10nOrderLine, "table.shop_order_line", "سطر الطلب", "Order Line"},
-		{"view by path", shop.L10n("table.shop_order_summary"), "table.shop_order_summary", "ملخص الطلبات", "Orders at a glance"},
-		{"column by path", shop.L10n("table.shop_order.shop_ref"), "table.shop_order.Order_Ref", "المرجع", "Ref"},
-		{"column variable", shop.L10nOrder_Ref, "table.shop_order.Order_Ref", "المرجع", "Ref"},
+		{"table variable", shop.L10nOrderLine, "table.shop_order_line", translated("Order Line"), "Order Line"},
+		{"view by path", shop.L10n("table.shop_order_summary"), "table.shop_order_summary", translated("Orders at a glance"), "Orders at a glance"},
+		{"column by path", shop.L10n("table.shop_order.shop_ref"), "table.shop_order.Order_Ref", translated("Ref"), "Ref"},
+		{"column variable", shop.L10nOrder_Ref, "table.shop_order.Order_Ref", translated("Ref"), "Ref"},
 		{"commented column", shop.L10nCustomer_Email, "table.shop_customer.Customer_Email", "Where receipts go", "Where receipts go"},
 	} {
 		if c.label == nil {

@@ -27,6 +27,9 @@ var _ Listings = (*Queries)(nil)
 // that src selects, and how many rows its search and filters match (-1 when
 // the query sets NoTotal).
 func (q *Queries) {{.method}}(ctx context.Context, src listing.Source) ([]{{.type}}, int64, error) {
+	if src == nil {
+		panic({{printf "models: %s: src is nil" .method | printf "%q"}})
+	}
 	lq := src.ListingQuery()
 	rowsSQL, countSQL, args, err := listing.Build(lq, {{printf "%q" .name}}, []string{
 	{{- range .columns}}
@@ -98,8 +101,15 @@ var {{.set}} = struct {
 		Name:  {{printf "%q" .name}},
 		Label: {{.label}},
 		Kind:  column.{{.kind}},
+		{{- if .elem}}
+		Elem: column.{{.elem}},
+		{{- end}}
 		{{- if .enum}}
 		Options: All{{.enum}}Options(),
+		{{- end}}
+		{{- if .elem}}
+		Get: column.Each(column.{{.elem}}, func(r {{$type}}) any { return r.{{.field}} }),
+		{{- else if .enum}}
 		Get: func(r {{$type}}) column.Value {
 			{{- if .check}}
 			if !r.{{.field}}.Valid {

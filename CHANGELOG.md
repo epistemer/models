@@ -2,8 +2,13 @@
 
 ## v0.8.0 (2026-12-23)
 
-Amendment A10, approved by epistemer on 2026-12-22 (ADR 0011). Additive: an
-app with no `:many` query whose name ends in `Report` gets the same files.
+Columns for reports, for arrays and for a program's own rows: amendments A10
+(ADR 0011), A11 and A12, approved by epistemer on 2026-12-22 and 2026-12-23.
+
+**When you upgrade:** run `go tool genx`, since every views file with a listing
+changes, and replace any `==` between two `column.Value`s.
+
+### Reports (A10)
 
 - **Column sets for reports.** `views` writes `<Query>Columns` for every
   `:many` query whose name ends in `Report`: the set a view gets, over the
@@ -21,8 +26,33 @@ app with no `:many` query whose name ends in `Report` gets the same files.
 - **Cast what a report computes.** Without a `database:` in its config, sqlc
   types `sum` as `bigint` and `max` as nothing: write `sum(fee)::numeric`.
 
+### Added
+
+- **`column.Of`** declares a column of rows that no view has, in one line: the
+  label's key is its name, and what the function returns gives its kind
+  (amendment A11). It is for rows that no table holds: what the database holds
+  gets a view.
+- **Columns that hold several values** (amendment A12). An array of text,
+  integers or an enum in a `_view` or a report gets a column of the new kind
+  `column.Many`, whose values' kind is `Column.Elem`; it was left out. Its
+  getter is `column.Each`, and its values are in `Value.Many`.
+- **`listing.Has`** keeps the rows whose array column holds a value.
+
+### Changed
+
+- `column.Value` holds a slice now, so two values no longer compare with
+  `==`. Compare the field of their kind, or use `reflect.DeepEqual`.
+
 ### Fixed
 
+- A listing method called with a nil `listing.Source` panics with a message that
+  names the method. It was a memory fault, which on Windows ended the program
+  on some new processors, with no panic to recover from.
+  **Every views file with a listing changes: run `go tool genx`.** `views` now
+  refuses a query named `Panic` there, whose constant would hide the function.
+- `views` refuses a query named `True` when it writes a file: its constant hid
+  the `true` of every getter of an enum that may be null (since v0.4.0), so the
+  file didn't compile.
 - `views` refuses a query named `Any` when it writes a file: its constant
   hid the `any` of every getter (since v0.5.0), so the file didn't compile.
 - `views` refuses a view whose column set has the name of an enum's constant,

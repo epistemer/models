@@ -70,6 +70,14 @@ type ShopCustomer struct {
 	FullName string
 }
 
+// Customers
+type ShopCustomerListView struct {
+	ID       int64
+	FullName string
+	Email    string
+	Statuses []OrderStatus
+}
+
 type ShopOrder struct {
 	ID         int64
 	CustomerID int64

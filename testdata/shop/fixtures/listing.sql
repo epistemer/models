@@ -1,6 +1,7 @@
 -- The rows gentest's listing tests read (migratetest.Fixtures).
 INSERT INTO shop_customer (id, email, id_kind) VALUES
-  (1, 'ann@example.com', 'id'), (2, 'bob_50%@example.com', 'uuid');
+  (1, 'ann@example.com', 'id'), (2, 'bob_50%@example.com', 'uuid'),
+  (3, 'cleo@example.com', 'id'); -- no orders
 INSERT INTO shop_order (id, customer_id, status, payment, shop_ref) VALUES
   (10, 1, 'paid', 'pay-pal', 'r-10'),
   (11, 1, 'pending', NULL, 'r-11'),
