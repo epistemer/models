@@ -1,3 +1,4 @@
+DROP VIEW shop_customer_list_view;
 DROP TABLE shop_kinds_view;
 DROP TABLE shop_page_view;
 DROP VIEW shop_order_list_view;

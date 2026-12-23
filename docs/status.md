@@ -3,6 +3,30 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-22: columns that hold several values (A12)
+
+- **Landed:** `column.Many`, `Column.Elem`, `Value.Many` and `column.Each`;
+  `listing.Has`; the `views` generator writes a column for an array of text,
+  integers or an enum. Tested on PostgreSQL with empty arrays, null ones and
+  nulls inside. An app's list pages found it: filters by a record that
+  another table links to.
+- **Decided by you (2026-12-23):** the filter is welcome, and `column.Value` no
+  longer compares with `==` ("Accept it"). N1 to N6 in interface §11, A12, were
+  decided for you.
+- **Fixed in review, before it merged:** an array of `pg_catalog."char"` in a
+  view got a column, and the models package panicked when it was initialized; a
+  nil pointer among options was a value that panics when it is used; `Field`
+  took the kind Many for a `driver.Valuer` and failed on a row. How they got
+  in: the types sqlc has no Go type for were a list of those met so far, and
+  each nil was looked for at one level only. Why nothing caught them: the
+  fixture writes its types without a schema, and the tests had no such nil. The
+  generator now lists what sqlc does read, and `TestArrays` has each way sqlc
+  writes an array's type.
+- **Not a fault, kept:** an array of 0 dimensions stays out of the set. sqlc
+  writes them for columns of PostgreSQL's own catalog, whose field is no slice.
+- **Next:** ui's filter on such a column (its A24), then the root module's
+  next minor release with A11.
+
 ## 2026-12-22: columns of rows that no view has (A11)
 
 - **Landed:** `column.Of`, for tables whose rows a program works out. An app's

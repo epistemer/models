@@ -110,6 +110,36 @@
       "var": "L10nOrderListView_Email"
     },
     {
+      "key": "table.shop_customer_list_view",
+      "path": "table.shop_customer_list_view",
+      "text": "Customers",
+      "var": "L10nCustomerListView"
+    },
+    {
+      "key": "table.shop_customer_list_view.CustomerListView_Id",
+      "path": "table.shop_customer_list_view.id",
+      "text": "Id",
+      "var": "L10nCustomerListView_Id"
+    },
+    {
+      "key": "table.shop_customer_list_view.CustomerListView_FullName",
+      "path": "table.shop_customer_list_view.full_name",
+      "text": "Full Name",
+      "var": "L10nCustomerListView_FullName"
+    },
+    {
+      "key": "table.shop_customer_list_view.CustomerListView_Email",
+      "path": "table.shop_customer_list_view.email",
+      "text": "Email",
+      "var": "L10nCustomerListView_Email"
+    },
+    {
+      "key": "table.shop_customer_list_view.CustomerListView_Statuses",
+      "path": "table.shop_customer_list_view.statuses",
+      "text": "Statuses",
+      "var": "L10nCustomerListView_Statuses"
+    },
+    {
       "key": "table.orders_report",
       "path": "table.orders_report",
       "text": "Orders Report",

@@ -175,7 +175,7 @@ jobs:
       - name: Run gentest's and the example's database tests
         run: |
           (cd gentest && go test -race -count=1 ./...)
-          (cd examples/shop && go test -race -count=1 -v -run 'TestMigrations|TestSeedOnce' .)
+          (cd examples/shop && go test -race -count=1 -v -run 'TestMigrations|TestSeedOnce|TestCustomersWith' .)
 
   skills:
     name: Skills

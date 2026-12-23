@@ -27,9 +27,10 @@ const (
 	Date                    // date
 	Time                    // timestamp, timestamptz
 	Enum                    // an enum of the schema
+	Many                    // an array of text, integers or an enum, whose values are of Column.Elem's kind (A12)
 )
 
-var kindNames = [...]string{"", "text", "integer", "number", "bool", "date", "time", "enum"}
+var kindNames = [...]string{"", "text", "integer", "number", "bool", "date", "time", "enum", "many"}
 
 // String is the kind's name: "text", "integer", …
 func (k Kind) String() string {
@@ -49,6 +50,7 @@ type Value struct {
 	Bool bool                // Bool
 	Time time.Time           // Date (midnight UTC) and Time
 	Enum option.SelectOption // Enum
+	Many []Value             // Many: the values that aren't null, in the array's order; a null array is Null
 }
 
 // Column is one column of rows R: a relation's, or a program's own ([Of]).
@@ -56,7 +58,8 @@ type Column[R any] struct {
 	Name    string                // its SQL name, or its label's key from Of
 	Label   i18n.TKer             // table.<relation>.<Field>, the label models generates, or Of's
 	Kind    Kind                  //
-	Options []option.SelectOption // an enum's, in schema order
+	Elem    Kind                  // of a Many column, each value's kind: Text, Integer or Enum
+	Options []option.SelectOption // an enum's, in schema order, or an array of an enum's
 	Get     func(R) Value
 }
 

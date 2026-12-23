@@ -176,15 +176,31 @@ defs: |
   # sql_type: a column's SQL type name, without pg_catalog's qualification.
   def sql_type($ds): ((.type.name // "") | sub("^(pg_catalog|\($ds))\\."; ""));
 
+  # dims: how many [] sqlc v1.29.0 writes in a column's Go type. An array can
+  # have none: a column of PostgreSQL's own tables, such as pg_constraint's
+  # conkey, whose type is _int2 and whose Go type is interface{}.
+  def dims: if (.is_array // false) then (.array_dims // 1) else 0 end;
+
+  # text_array: whether sqlc v1.29.0 gives an array's values a Go type of text.
+  # It doesn't for "char", an unsized bpchar, or text with its schema written.
+  def text_array: ((.type.schema // "") | if . == "" then . else . + "." end) + (.type.name // "")
+    | IN("text", "pg_catalog.varchar", "pg_catalog.bpchar", "citext", "name");
+
   # column_how: a column's kind (§4.6, A4), from its SQL type; null for a
   # type no kind takes, which the set leaves out. Every getter but an
   # enum's is column.Field, which reads whatever Go type sqlc gives the
   # field (A5); an enum's reads sqlc's <Type> or Null<Type>, which sqlc
-  # keeps with emit_pointers_for_null_types. $enums: the schema's enum names.
+  # keeps with emit_pointers_for_null_types. An array of text, integers or an
+  # enum is Many, read by column.Each (A12), if it has one dimension and sqlc
+  # gives its values a Go type; any other array is left out. $enums: the schema's enum names.
   def column_how($f; $ds; $enums):
     (.not_null // false) as $nn
     | sql_type($ds) as $t
-    | if (.is_array // false) then null
+    | if (.is_array // false) then
+        text_array as $text
+        | (if dims == 1 then del(.is_array) | column_how($f; $ds; $enums) else null end) as $elem
+        | if ($elem.kind // "") | IN("Integer", "Enum") or (. == "Text" and $text)
+          then {kind: "Many", elem: $elem.kind, enum: $elem.enum} else null end
       elif $t | IN("text", "varchar", "bpchar", "char", "citext", "name", "uuid") then {kind: "Text"}
       elif $t | IN("int2", "smallint", "smallserial", "serial2", "int4", "integer", "int",
                    "serial", "serial4", "int8", "bigint", "bigserial", "serial8") then {kind: "Integer"}
@@ -205,10 +221,10 @@ defs: |
      | . as $c
      | ($c.name | struct_name) as $f
      | column_how($f; $ds; $enums) as $how
-     | if $how == null then {name: $c.name, field: $f, left: (($c | sql_type($ds)) + (if ($c.is_array // false) then "[]" else "" end))}
+     | if $how == null then {name: $c.name, field: $f, left: (($c | sql_type($ds)) + ([range($c | dims) | "[]"] | add // ""))}
        else {name: $c.name, field: $f,
              label: "L10n\($T)_\($c.name | strip($p.prefix) | zp_pascal)",
-             kind: $how.kind, check: ($how.check // false),
+             kind: $how.kind, elem: ($how.elem // ""), check: ($how.check // false),
              value: ($how.value // ""), enum: ($how.enum // "")}
        end] as $set
     | {colset: [$set[] | select(.left == null)],

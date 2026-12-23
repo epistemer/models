@@ -727,6 +727,52 @@ func TestWithoutReports(t *testing.T) {
 	}
 }
 
+// TestArrays: the arrays that get a column (§4.6, A12), in a view and in a
+// report, by how sqlc v1.29.0 writes their type: in a view its schema is part
+// of the name. Every other one is left out, since sqlc's field is no slice
+// that column.Each reads, and the package would panic when it is initialized.
+func TestArrays(t *testing.T) {
+	for _, tc := range []struct {
+		schema, name string
+		dims         int
+		want         string // the kind of its values, or how the comment writes it
+	}{
+		{"", "text", 1, "column.Text"},
+		{"pg_catalog", "varchar", 1, "column.Text"},
+		{"pg_catalog", "bpchar", 1, "column.Text"},
+		{"", "citext", 1, "column.Text"},
+		{"pg_catalog", "int8", 1, "column.Integer"},
+		{"", "mood", 1, "column.Enum"},
+		{"public", "mood", 1, "column.Enum"},
+		{"", "text", 2, "text[][]"},
+		{"", "text", 0, "text"},   // sqlc's field is no slice
+		{"", "_int2", 0, "_int2"}, // pg_constraint.conkey
+		{"", "uuid", 1, "uuid[]"},
+		{"", "date", 1, "date[]"},
+		{"", "char", 1, "char[]"},
+		{"pg_catalog", "char", 1, "char[]"},
+		{"pg_catalog", "text", 1, "text[]"},
+		{"", "varchar", 1, "varchar[]"},
+		{"", "bpchar", 1, "bpchar[]"},
+	} {
+		column := func(schema, name string) string {
+			return fmt.Sprintf(`{"name": "xs", "not_null": true, "is_array": true, "array_dims": %d, "type": {"schema": %q, "name": %q}}`, tc.dims, schema, name)
+		}
+		flat := tc.name
+		if tc.schema != "" {
+			flat = tc.schema + "." + tc.name
+		}
+		in := request(t, "public",
+			public(fmt.Sprintf(`{"rel": {"name": "toy_view"}, "comment": "", "columns": [%s]}`, column("", flat)), enum("mood", "happy")),
+			fmt.Sprintf(`{"name": "ToysReport", "cmd": ":many", "columns": [%s, %s]}`, day.json(), column(tc.schema, tc.name)))
+		views := string(only(t, render(t, "views", nil, in), "models/zz_models_views.go"))
+		getters, left := "column.Each("+tc.want+",", "xs ("+tc.want+")"
+		if n := strings.Count(views, getters) + strings.Count(views, left); n != 2 {
+			t.Errorf("%s with %d dimensions: want %s in the view's set and in the report's:\n%s", flat, tc.dims, tc.want, views)
+		}
+	}
+}
+
 // TestReportsIgnored: another command, or a name that doesn't end in
 // Report, makes no report.
 func TestReportsIgnored(t *testing.T) {

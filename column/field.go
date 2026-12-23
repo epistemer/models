@@ -43,6 +43,9 @@ func Field[R any](k Kind, field func(R) any) func(R) Value {
 	if k == Enum {
 		panic("column: Field doesn't read enums; generated enum getters read the field themselves")
 	}
+	if k == Many {
+		panic("column: Field doesn't read arrays; Each does")
+	}
 
 	if fast, ok := resolveFastPath(k, ft, field); ok {
 		return fast
@@ -59,6 +62,62 @@ func Field[R any](k Kind, field func(R) any) func(R) Value {
 	return func(r R) Value {
 		return reader(reflect.ValueOf(field(r)))
 	}
+}
+
+// Each returns a getter that reads a row's field, a slice, as a [Many] value
+// whose values are of kind elem: [Text], [Integer] or [Enum] (A12). Each value
+// is read as [Field] reads a field, or is an [option.SelectOption] for Enum. A
+// nil slice is null, and a null inside is left out. For generated column sets;
+// it calls field once, on R's zero value, to learn the field's type, and
+// panics there if it can't read that type.
+func Each[R any](elem Kind, field func(R) any) func(R) Value {
+	if elem != Text && elem != Integer && elem != Enum {
+		panic(fmt.Sprintf("column: Each can't read values of kind %s: they are %s, %s or %s", elem, Text, Integer, Enum))
+	}
+	var zero R
+	ft := reflect.TypeOf(field(zero))
+	if ft == nil {
+		panic(fmt.Sprintf("column: %s can't read a field of interface type", Many))
+	}
+	if ft.Kind() != reflect.Slice {
+		panicUnsupported(Many, ft)
+	}
+	read := readOption
+	if elem != Enum {
+		read = resolveReflectReader(elem, ft.Elem(), ft)
+	} else if !ft.Elem().Implements(optionType) {
+		panicUnsupported(elem, ft)
+	}
+	return func(r R) Value {
+		values := reflect.ValueOf(field(r))
+		if values.IsNil() {
+			return Value{Null: true}
+		}
+		many := make([]Value, 0, values.Len())
+		for i := range values.Len() {
+			if v := read(values.Index(i)); !v.Null {
+				many = append(many, v)
+			}
+		}
+		return Value{Many: many}
+	}
+}
+
+// readOption reads an option.SelectOption, or a pointer to one, in an
+// interface or not. A nil at either level is null.
+func readOption(rv reflect.Value) Value {
+	if rv.Kind() == reflect.Interface {
+		rv = rv.Elem()
+	}
+	if !rv.IsValid() || rv.Kind() == reflect.Pointer && rv.IsNil() {
+		return Value{Null: true}
+	}
+	if rv.Kind() == reflect.Pointer {
+		if o, ok := rv.Elem().Interface().(option.SelectOption); ok {
+			return Value{Enum: o}
+		}
+	}
+	return Value{Enum: rv.Interface().(option.SelectOption)}
 }
 
 // Of declares a column of rows that no view has: what a program worked out
