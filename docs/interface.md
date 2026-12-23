@@ -981,7 +981,7 @@ var (
 | `readable(s)` | The same split, joined with spaces | `order_line` → `Order Line` |
 | `snake(q)` | A query's name in snake case (A10): `_` between a lower-case letter or a digit and a capital, and before the last capital of a run that a lower-case letter follows; then all in lower case | `RevenueReport` → `revenue_report`, `HTTPTop10FeesReport` → `http_top10_fees_report` |
 | `readableValue(v)` | For an enum value (A5): split at `.`, `_`, `-` and where lower case turns to upper, as handlers' §13.3; each word's first ASCII letter upper-cased; joined with spaces; `v` itself when no word is left | `in_review` → `In Review`, `userID` → `User ID`, `!!` → `!!` |
-| `replace(v)` | sqlc's `EnumReplace`: `-`, `/`, `:` and `_` become `_`; other ASCII letters and digits stay; everything else goes | `cash:on:delivery` → `cash_on_delivery`, `café` → `caf` |
+| `replace(v)` | sqlc's `EnumReplace`: `-`, `/`, `:` and `_` become `_`; other ASCII letters and digits stay; everything else goes | `cash:on:delivery` → `cash_on_delivery`, `caf§` → `caf` |
 | `structName(s)` | sqlc's `StructName` with `initialisms: [id]`, for an ASCII `s`: every character that isn't an ASCII letter or digit becomes `_`; split on `_`; a part equal to `id` becomes `ID`, any other gets its first character upper-cased if it is a letter; join; prefix `_` if the result starts with a digit | `id_kind` → `IDKind`, `2fa_method` → `_2faMethod` |
 
 ### 5.2 Keys, paths and variables
@@ -1032,7 +1032,7 @@ fixture ([testdata](../testdata/README.md)) covers every rule.
 Examples of an enum value's text: `in_review` → `In Review`,
 `credit-card` → `Credit Card`, `bank/transfer` → `Bank/transfer`,
 `cash:on:delivery` → `Cash:on:delivery`, `userID` → `User ID`,
-`u2f` → `U2f`, `level_3` → `Level 3`, `café` → `Café`, `!!` → `!!`,
+`u2f` → `U2f`, `level_3` → `Level 3`, `caf§` → `Caf§`, `!!` → `!!`,
 `''` → `''`. It is handlers' §13.3 rule, but for the first letter of a
 word outside ASCII, which stays as it is.
 
@@ -1052,7 +1052,7 @@ the contract; their wording may get clearer without an amendment.
 | More than one `sqlc.request/v1` file | `models: 2 sqlc requests; one is supported` |
 | The request names a default schema it doesn't hold | `models: the default schema "public" isn't in the request` |
 | A table, view or enum in a schema other than the default one, `pg_catalog`, `information_schema` and `pg_temp` | `models: schema "audit" has tables or enums; only the default schema "public" is supported` |
-| An enum name with a character outside ASCII, or whose `structName` is empty | `models: enum "état": sqlc's Go name for it can't be derived` |
+| An enum name with a character outside ASCII, or whose `structName` is empty | `models: enum "\u00e9tat": sqlc's Go name for it can't be derived` |
 | A table, view or column whose `<T>` or `<C>` (§5.2) is empty or has a character that isn't a letter or a decimal digit (`[\p{L}\p{Nd}]`), so `L10n<T>` or `L10n<T>_<C>` isn't a Go identifier | `models: column "app_order"."first name" gives "First name", which isn't a Go identifier` |
 | Two labels with one key, one path or one variable | `models: tables "app_user" and "user" both give the variable "L10nUser"` |
 | Two enums with one Go type, `structName` of their names (A1) | `models: enum "user1" and enum "user_1" both give sqlc the Go type "User1"` |
@@ -1064,7 +1064,7 @@ ends in `_view`:
 | Case | Example message |
 |------|-----------------|
 | The request's engine isn't `postgresql` | `models: views need PostgreSQL; the request's engine is "mysql"` |
-| A `_view` relation or one of its columns has a name with a character outside printable ASCII (a control character too), or a column whose `structName` is empty | `models: view "café_view": sqlc's Go name for it can't be derived` |
+| A `_view` relation or one of its columns has a name with a character outside printable ASCII (a control character too), or a column whose `structName` is empty | `models: view "caf\u00e9_view": sqlc's Go name for it can't be derived` |
 | A `_view` relation with no columns | `models: view "empty_view" has no columns` |
 | Two columns of a `_view` relation with one `structName` (sqlc declares the field twice) | `models: view "dup_view": columns "id" and "ID" both give the field "ID"` |
 | Two `_view` relations with one `<Type>` | `models: views "id_view" and "ID_view" both give sqlc the Go type "IDView"` |
@@ -1081,7 +1081,7 @@ may use them without `views`; `labels` then leaves the report's labels out.
 | Case | Example message |
 |------|-----------------|
 | The request's engine isn't `postgresql` | `models: query "FeesReport": a report's columns need PostgreSQL, and the request's engine is "mysql"; leave views out of the generators…` |
-| A query's name that isn't ASCII letters, digits and `_`, or starts with a digit, or has nothing left after `table_prefix` | `models: query "CaféReport": a report's name has only ASCII letters, digits and _, and starts with no digit; rename it…` |
+| A query's name that isn't ASCII letters, digits and `_`, or starts with a digit, or has nothing left after `table_prefix` | `models: query "Daily-FeesReport": a report's name has only ASCII letters, digits and _, and starts with no digit; rename it…` |
 | A `sqlc.embed`, whose field is a struct | `models: query "FeesReport": its row has a struct from sqlc.embed, not a column; select that table's columns by name…` |
 | No column, or one: sqlc then returns bare values | `models: query "FeesReport": it returns one column, so sqlc gives it a bare value and no row type; select a second column…` |
 | A column with no name | `models: query "FeesReport": its column 2 has no name; name it with AS…` |
@@ -1445,7 +1445,7 @@ empty value keeps an empty text. Keys, paths and variables don't change.
 | `cash:on:delivery` | `Cash:on:delivery` |
 | `inReview`, `userID` | `In Review`, `User ID` |
 | `u2f`, `level_3` | `U2f`, `Level 3` |
-| `café` | `Café` |
+| `caf§` | `Caf§` |
 | `!!` | `!!` |
 | `''` | `''` (empty) |
 

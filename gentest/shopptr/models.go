@@ -169,7 +169,7 @@ const (
 	PaymentMethodValue4         PaymentMethod = "pay_pal"
 	PaymentMethodValue5         PaymentMethod = "!!"
 	PaymentMethodValue6         PaymentMethod = "value_5"
-	PaymentMethodCaf            PaymentMethod = "café"
+	PaymentMethodCaf            PaymentMethod = "caf§"
 	PaymentMethodValue8         PaymentMethod = ""
 )
 

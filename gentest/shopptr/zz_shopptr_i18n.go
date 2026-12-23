@@ -15,7 +15,7 @@ var (
 	L10nPaymentMethodValue4         = i18n.Key("enum.payment_method.pay_pal", "Pay Pal")
 	L10nPaymentMethodValue5         = i18n.Key("enum.payment_method.!!", "!!")
 	L10nPaymentMethodValue6         = i18n.Key("enum.payment_method.value_5", "Value 5")
-	L10nPaymentMethodCaf            = i18n.Key("enum.payment_method.café", "Café")
+	L10nPaymentMethodCaf            = i18n.Key("enum.payment_method.caf§", "Caf§")
 	L10nPaymentMethodValue8         = i18n.Key("enum.payment_method.", "")
 	L10nIDKindID                    = i18n.Key("enum.id_kind.id", "Id")
 	L10nIDKindUserID                = i18n.Key("enum.id_kind.user_id", "User Id")
@@ -122,7 +122,7 @@ var l10n = map[string]i18n.TKer{
 	"enum.payment_method.pay_pal":             L10nPaymentMethodValue4,
 	"enum.payment_method.!!":                  L10nPaymentMethodValue5,
 	"enum.payment_method.value_5":             L10nPaymentMethodValue6,
-	"enum.payment_method.café":                L10nPaymentMethodCaf,
+	"enum.payment_method.caf§":                L10nPaymentMethodCaf,
 	"enum.payment_method.":                    L10nPaymentMethodValue8,
 	"enum.id_kind.id":                         L10nIDKindID,
 	"enum.id_kind.user_id":                    L10nIDKindUserID,

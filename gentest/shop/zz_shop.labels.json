@@ -62,9 +62,9 @@
       "var": "L10nPaymentMethodValue6"
     },
     {
-      "key": "enum.payment_method.café",
-      "path": "enum.payment_method.café",
-      "text": "Café",
+      "key": "enum.payment_method.caf§",
+      "path": "enum.payment_method.caf§",
+      "text": "Caf§",
       "var": "L10nPaymentMethodCaf"
     },
     {
