@@ -524,8 +524,8 @@ a `_view` name or column outside printable ASCII; a view with no columns;
 two columns or two views with one Go name (`id`/`ID`); a query named
 `List<Type>`; an enum typed `Listings`; a `<Type>Columns` that is already a
 query's, relation's or enum's Go name; a query whose constant hides
-`listing`, `column`, `context`, `append`, `len`, `nil`, `int64`, `string`, `error`
-or `any` (a query named `Len`). `views` only, for a report (A10; each message
+`listing`, `column`, `context`, `append`, `len`, `nil`, `int64`, `string`, `error`,
+`any`, `panic` or `true` (a query named `Len`). `views` only, for a report (A10; each message
 ends with "or give the query a name that doesn't end in \"Report\""): another
 engine; a name outside ASCII; `sqlc.embed`; fewer than two columns; a column
 with no name, or a name that gives no Go identifier; two columns with one
