@@ -5,7 +5,12 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -406,6 +411,7 @@ func TestViewsRefusals(t *testing.T) {
 		{"relation named like a column set", in(table("order_view", "id")+", "+table("order_view_columns", "id"), "", ""), `models: view "order_view": its column set "OrderViewColumns" is already a query's, a relation's or an enum's Go name`},
 		{"query hiding context", in(table("order_view", "id"), "", `{"name": "Context"}`), `models: query "Context" gives sqlc the constant "context", which hides a name the views file uses`},
 		{"query hiding any", in(table("order_view", "id"), "", `{"name": "Any"}`), `models: query "Any" gives sqlc the constant "any", which hides a name the views file uses`},
+		{"query hiding panic", in(table("order_view", "id"), "", `{"name": "Panic"}`), `models: query "Panic" gives sqlc the constant "panic", which hides a name the views file uses`},
 		{"enum constant named like a column set", in(table("order_view", "id"), enum("order_view", "columns"), ""), `models: view "order_view": its column set "OrderViewColumns" is already a query's, a relation's or an enum's Go name`},
 		{"query named like an oxen method", in(table("oxen_view", "id"), "", `{"name": "ListOxView"}`), `models: query "ListOxView" clashes with the listing method of view "oxen_view"`},
 		{"enum named Listings", in(table("order_view", "id"), enum("listings", "a"), ""), `models: enum "listings" gives sqlc the Go name "Listings", which views declares`},
@@ -427,6 +433,66 @@ func TestViewsRefusals(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestEveryNameAFileUsesIsRefused: sqlc declares a constant for each query, and
+// one with the name of a package the file imports, or of a predeclared name it
+// uses, stops it from compiling. So each such name of the files as they are has
+// to be in the generator's list.
+func TestEveryNameAFileUsesIsRefused(t *testing.T) {
+	golden := func(name string) []byte {
+		b, err := os.ReadFile(filepath.Join("testdata", "golden", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	state, view := enum("state", "a"), table("order_view", "id")
+	report := query("GoodReport", ":many", day, col{name: "state", typ: "state"})
+	for _, c := range []struct {
+		name, generator, tables, queries string
+		file                             []byte
+	}{
+		{"views", "views", view, "", golden("shop-defaults_views.go.txt")},
+		{"a report alone", "views", "", report + ", ",
+			only(t, render(t, "views", nil, request(t, "public", public("", state), report)), "models/zz_models_views.go")},
+		{"enums", "enums", "", "", golden("shop-defaults_enums.go.txt")},
+		{"pgx", "pgx", "", "", golden("shop-defaults_pgx.go.txt")},
+	} {
+		file, err := parser.ParseFile(token.NewFileSet(), c.name, c.file, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		used := map[string]bool{}
+		for _, i := range file.Imports {
+			p := strings.Trim(i.Path.Value, `"`)
+			if base := path.Base(p); len(base) > 1 && base[0] == 'v' && base[1] <= '9' { // pgx/v5 is package pgx
+				p = path.Dir(p)
+			}
+			used[path.Base(p)] = true
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && types.Universe.Lookup(id.Name) != nil {
+				used[id.Name] = true
+			}
+			return true
+		})
+		if len(used) < 3 {
+			t.Errorf("%s: only %v found", c.name, used)
+		}
+		for name := range used {
+			if name == "_" {
+				continue
+			}
+			q := strings.ToUpper(name[:1]) + name[1:]
+			in := request(t, "public", public(c.tables, state), c.queries+fmt.Sprintf(`{"name": %q}`, q))
+			f := &failure{TB: t}
+			genxtest.RenderParams(f, root, c.generator, nil, in)
+			if want := fmt.Sprintf(`gives sqlc the constant %q, which hides a name`, name); !strings.Contains(f.msg, want) {
+				t.Errorf("%s: the file uses %s, and a query named %s isn't refused: %q", c.name, name, q, f.msg)
+			}
+		}
 	}
 }
 

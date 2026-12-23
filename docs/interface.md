@@ -321,6 +321,9 @@ var _ Listings = (*Queries)(nil)
 // ListOrderSummaryView returns the rows of order_summary_view
 // that src selects, and how many rows its search and filters match.
 func (q *Queries) ListOrderSummaryView(ctx context.Context, src listing.Source) ([]OrderSummaryView, int64, error) {
+	if src == nil {
+		panic("models: ListOrderSummaryView: src is nil")
+	}
 	lq := src.ListingQuery()
 	rowsSQL, countSQL, args, err := listing.Build(lq, "order_summary_view",
 		[]string{"id", "status", "total", "placed", "note"})
@@ -1067,7 +1070,7 @@ ends in `_view`:
 | Two `_view` relations with one `<Type>` | `models: views "id_view" and "ID_view" both give sqlc the Go type "IDView"` |
 | A query whose name, as written, is a method `List<Type>` | `models: query "ListOrderSummaryView" clashes with the listing method of view "order_summary_view"` |
 | An enum whose `structName` is `Listings`, the type sqlc would then declare (a query named `Listings` gives a method and the constant `listings`, which don't clash) | `models: enum "listings" gives sqlc the Go name "Listings", which views declares` |
-| A query whose sqlc constant (its name with the first letter lower-cased) hides a name the views file uses: `listing`, `column` (A4), `context`, `append`, `len`, `nil`, `int64`, `string`, `error` or `any` (A10) | `models: query "Listing" gives sqlc the constant "listing", which hides a name the views file uses` |
+| A query whose sqlc constant (its name with the first letter lower-cased) hides a name the views file uses: `listing`, `column` (A4), `context`, `append`, `len`, `nil`, `int64`, `string`, `error`, `any` (A10), `panic` or `true` | `models: query "Listing" gives sqlc the constant "listing", which hides a name the views file uses` |
 | A view's column set `<Type>Columns` (A4) is already a query's, a relation's or an enum's Go name, or an enum constant's (A10) | `models: view "order_view": its column set "OrderViewColumns" is already a query's, a relation's or an enum's Go name` |
 
 Made by `views` only (A10), for a report. Each message names the query and
@@ -1087,7 +1090,7 @@ may use them without `views`; `labels` then leaves the report's labels out.
 | The set's name `<Query>Columns` is already the Go name of a query or its constant, a relation, or an enum, its `Null` type or one of its constants | `models: query "FeesReport": its column set "FeesReportColumns" is already a query's, a relation's or an enum's Go name; rename one…` |
 | The columns are exactly a table's but for a null or a type, so sqlc's Go options (which models can't see) decide whether it reuses the table's struct: an outer join, or `coalesce(fee, 0) AS fee` | `models: query "FeesReport": whether sqlc returns table "days"'s struct or "FeesReportRow" depends on its Go options, which models can't see; add a column or rename one with AS…` |
 | A label with the key, the path or the variable of another: a table or view `fees_report`, another report, an enum's value | `models: table "fees_report" and query "FeesReport" both give the key "table.fees_report"; rename one…` |
-| A query whose constant hides a name the file uses. With no `_view` relation those are `column` and `any` | `models: query "Any" gives sqlc the constant "any", which hides a name the views file uses` |
+| A query whose constant hides a name the file uses. With no `_view` relation those are `column`, `any` and `true` | `models: query "Any" gives sqlc the constant "any", which hides a name the views file uses` |
 
 Made by `enums` only (A5), and only when the default schema has an enum:
 
