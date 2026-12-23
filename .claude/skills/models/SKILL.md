@@ -200,7 +200,7 @@ type Q interface { models.Querier; models.Listings }
 - Package `github.com/epistemer/models/listing`: `Query`, `Filter`, `Op`
   (`Eq Ne Lt Le Gt Ge`), `Sort`, `Build` (for generated code), `ErrQuery`,
   `Source` (`ListingQuery() Query`; a table implements it with its own
-  state; must not be nil) and `Labeler`
+  state; a nil one panics) and `Labeler`
   (`LabelOf(ctx, id string) (string, bool, error)`: the text of the id a
   link column is filtered by, once per filter per request; rows get their
   text from the view's joins; the app implements it, nothing generates it).

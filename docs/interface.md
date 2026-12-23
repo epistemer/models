@@ -321,6 +321,9 @@ var _ Listings = (*Queries)(nil)
 // ListOrderSummaryView returns the rows of order_summary_view
 // that src selects, and how many rows its search and filters match.
 func (q *Queries) ListOrderSummaryView(ctx context.Context, src listing.Source) ([]OrderSummaryView, int64, error) {
+	if src == nil {
+		panic("models: ListOrderSummaryView: src is nil")
+	}
 	lq := src.ListingQuery()
 	rowsSQL, countSQL, args, err := listing.Build(lq, "order_summary_view",
 		[]string{"id", "status", "total", "placed", "note"})

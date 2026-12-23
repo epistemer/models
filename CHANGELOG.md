@@ -23,6 +23,9 @@ app with no `:many` query whose name ends in `Report` gets the same files.
 
 ### Fixed
 
+- A listing method called with a nil `listing.Source` panics with a message that
+  names the method. It was a memory fault, which could end the program on
+  Windows instead of a panic.
 - `views` refuses a query named `Any` when it writes a file: its constant
   hid the `any` of every getter (since v0.5.0), so the file didn't compile.
 - `views` refuses a view whose column set has the name of an enum's constant,

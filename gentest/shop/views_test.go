@@ -70,10 +70,12 @@ func TestListingSource(t *testing.T) {
 	}
 }
 
+// The generated function refuses it by itself: a memory fault in its place ran
+// out of stack on some Windows machines, which ended the whole test run.
 func TestListingNilSourcePanics(t *testing.T) {
 	defer func() {
-		if recover() == nil {
-			t.Error("no panic")
+		if r := recover(); r != "models: ListShopPageView: src is nil" {
+			t.Errorf("panic %v", r)
 		}
 	}()
 	var q shop.Queries // never reaches the database
