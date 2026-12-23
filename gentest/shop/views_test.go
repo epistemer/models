@@ -70,8 +70,9 @@ func TestListingSource(t *testing.T) {
 	}
 }
 
-// The generated function refuses it by itself: a memory fault in its place ran
-// out of stack on some Windows machines, which ended the whole test run.
+// The generated function refuses it by itself. It was a memory fault, and on
+// Windows some new processors have no room for one on a test's small stack: it
+// ended the whole run, with nothing to recover (#35).
 func TestListingNilSourcePanics(t *testing.T) {
 	defer func() {
 		if r := recover(); r != "models: ListShopPageView: src is nil" {
