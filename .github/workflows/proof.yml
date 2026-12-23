@@ -4,7 +4,7 @@ permissions: { contents: read }
 jobs:
   proof:
     runs-on: windows-latest
-    strategy: { fail-fast: false, matrix: { ref: [before, after], n: [1, 2, 3, 4] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] } }
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v7
@@ -12,9 +12,9 @@ jobs:
       - uses: actions/setup-go@v7
         with: { go-version: '1.27.x', cache: false }
       - run: |
-          [ ${{ matrix.ref }} = after ] || git checkout -q origin/main -- gentest views.go.tmpl
-          cd gentest && go test -race -c -o shop.exe ./shop
-          bad=0
-          for i in $(seq 300); do ./shop.exe -test.run TestListingNilSourcePanics > out 2>&1 || { bad=$((bad+1)); [ $bad -gt 1 ] || head -3 out; }; done
-          echo "RESULT ${{ matrix.ref }}: $bad of 300 runs crashed"
-          wmic cpu get name 2>/dev/null || true
+          (cd gentest && go test -race -c -o ../after.exe ./shop)
+          git checkout -q origin/main -- gentest views.go.tmpl
+          (cd gentest && go test -race -c -o ../before.exe ./shop)
+          count() { bad=0; for i in $(seq 50); do ./$1.exe -test.run TestListingNilSourcePanics > out 2>&1 || bad=$((bad+1)); done; echo "$1: $bad of 50 crashed;"; }
+          b=$(count before); a=$(count after)
+          echo "RESULT $b $a $(powershell -c '(Get-CimInstance Win32_Processor).Name')"
