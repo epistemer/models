@@ -1,7 +1,7 @@
 # models — Developer Interface (v1, locked)
 
 > Status: **locked by epistemer on 2026-11-14** (roadmap M1.5). Any change
-> needs an amendment, recorded in §11 (A1–A12). This document covers what
+> needs an amendment, recorded in §11 (A1–A14). This document covers what
 > an app writes and what it gets back; why it is so is in
 > [ADR 0001](adr/0001-models-on-sqlc.md), [ADR 0002](adr/0002-spike-s1-zp-labels.md)
 > and, for `views`, [ADR 0005](adr/0005-view-listings.md),
@@ -592,8 +592,8 @@ so models depends on neither (ADR 0006). A data label has no key, so a
 
 ### 4.6 Package column
 
-`github.com/epistemer/models/column` (A4), which imports i18n and
-`option` only, as `option` does:
+`github.com/epistemer/models/column` (A4), which imports i18n, `option` and
+`listing` (A14):
 
 ```go
 type Kind uint8 // Text, Integer, Number, Bool, Date, Time, Enum, Many
@@ -639,7 +639,32 @@ func Each[R any](elem Kind, field func(R) any) func(R) Value
 // or another system answered (A11). The label's key is its name, and what get
 // returns gives its kind. Rows that the database holds get a view instead.
 func Of[R, T any](label i18n.TKer, get func(R) T) Column[R]
+
+// Only is a listing.Filter that knows whose rows it keeps, made by the
+// methods of a column (A14).
+type Only[R any] struct{ /* no exported fields */ }
+func (o Only[R]) Filter() listing.Filter
+func (o Only[R]) Value() Value // what the column is compared to, as a cell's value
+
+func (c Column[R]) Is(v any) Only[R]     // = v
+func (c Column[R]) Not(v any) Only[R]    // <> v, and not null
+func (c Column[R]) From(v any) Only[R]   // v or more
+func (c Column[R]) To(v any) Only[R]     // v or less
+func (c Column[R]) Before(v any) Only[R] // less than v
+func (c Column[R]) Has(v any) Only[R]    // a Many column that holds v
+
+// Where narrows a listing method to the rows that each of only keeps,
+// besides what its Source asks (A14).
+func Where[R any](list func(context.Context, listing.Source) ([]R, int64, error), only ...Only[R]) func(context.Context, listing.Source) ([]R, int64, error)
 ```
+
+What an `Only` takes (A14) is what `Field` reads for the column's kind, by the
+two tables below, or for a `Many` column its `Elem`'s; and for an enum an
+`option.SelectOption`, or what the driver writes as text, that is one of the
+column's `Options`. The driver gets the value itself, but for an option that
+isn't a string type, whose `Value()` it gets. Any other value panics where it
+is asked, with the column's name: another kind, a null, an unknown option, `Has`
+on a column of one value and any other question on one of many.
 
 What `Of` takes from `get` (A11), or a pointer to it, whose nil is null:
 
@@ -1702,3 +1727,38 @@ listing.Filter{Column: c.Statuses.Name, Op: listing.Has, Value: models.OrderStat
 **What it changes for an app.** Generated sets gain a field for each such
 array. `column.Value` holds a slice, so Go no longer compares two with `==`:
 compare the field of their kind, or use `reflect.DeepEqual` in a test.
+
+### A14. Filters that know whose rows they keep (2026-12-25, for v0.9.0)
+
+Additive, and decided for epistemer: an app's list pages asked for it.
+
+A program that narrows a listing wrote its filter as text:
+`listing.Filter{Column: c.State.Name, Op: listing.Eq, Value: "paid"}`. The name
+came from a generated column, but as a string: another view's column compiled,
+and the listing failed when somebody opened the page, or worked by luck where
+both views have the name. So did a value of another kind.
+
+- **`Is`, `Not`, `From`, `To`, `Before` and `Has`** on `Column[R]` make a
+  `column.Only[R]`: the filter, with the row type of its view.
+- **`column.Where`** narrows a generated listing method by them. The method's
+  rows and the columns' must be the same type, or it doesn't compile.
+- A table package takes `Only[R]` where it wants a question about its own rows,
+  such as a link that opens a table with a filter set.
+
+```go
+c := models.OrderListViewColumns
+paid := column.Where(q.ListOrderListView, c.Status.Is(models.OrderStatusPaid), c.PlacedAt.From(monday))
+rows, total, err := paid(ctx, listing.Query{Limit: 20})
+```
+
+| | Choice | Taken | Alternative |
+|---|---|---|---|
+| W1 | Where it lives | `column`, which imports `listing`: a table package needs the plain value too | `listing`, which would have to import `column` for it |
+| W2 | A value of the wrong kind | Panics where it is asked, as `Field` and `Of` do | A column that knows its Go type, `Column[R, T]`: it would change every generated set and everything that takes a column |
+| W3 | A value that a person typed | Not for these: a table package reads it by the column's kind | An error from each method, which every declaration would have to handle |
+| W4 | How a listing takes them | `Where` around the method, which stays as it is | A second parameter of every `List<Type>`, which is not additive |
+| W5 | Which questions | Those that apps ask. `>` stays in `listing.Filter` | One method for each `Op` |
+| W6 | `listing.Filter` | Stays, and `Only.Filter()` gives it | Deprecate it, which a table package's own state still needs |
+
+**What it changes for an app.** Nothing until it uses them. `column` imports
+`listing` now, which imports only the standard library.

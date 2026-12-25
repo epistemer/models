@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+For the next tag of the root module.
+
+- **A column says what is asked of it** (amendment A14): `Is`, `Not`, `From`,
+  `To`, `Before` and `Has` on every generated column, and `column.Where`, which
+  narrows a listing method by them. A filter on another view's column no longer
+  compiles, and a value of the wrong kind panics where it is written.
+- **When you upgrade:** nothing to do. `listing.Filter` stays as it is, for a
+  table package and for a query that a program builds from names.
+
 ## v0.8.0 (2026-12-23)
 
 Columns for reports, for arrays and for a program's own rows: amendments A10
