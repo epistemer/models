@@ -1,6 +1,8 @@
 # Changelog
 
-## migrate/v0.9.0 (unreleased)
+## Unreleased
+
+For the next tag of the `migrate` module.
 
 - **A skipped migration stops the start** (amendment A13). golang-migrate keeps
   one number for a database, so a file that came later with a smaller number
