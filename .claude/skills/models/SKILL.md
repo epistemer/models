@@ -1,6 +1,6 @@
 ---
 name: models
-description: How to use models (github.com/epistemer/models), neozp's generators for database models that sqlc generates. Use it when adding labels, enum Label()/Value()/MarshalText()/UnmarshalText() methods and option lists (option.SelectOption, option.Static) or view listings (List<Type> with a listing.Source or listing.Query: search, filters, sort, paging, total, and listing.Has for a filter on a view's array column) to an app's sqlc models, building a table or form package on models' interfaces (option.SelectOption, listing.Source, listing.Labeler), writing the sqlc.yaml gen json block (with emit_pointers_for_null_types and overrides such as decimal.Decimal or time.Time, which column sets read through column.Field) or the genx.yaml entries for models (labels, enums, views, pgx with RegisterTypes for pgxpool's AfterConnect, the dir, package and table_prefix parameters), running database migrations and seeds (the nested module models/migrate: migrate.New, Up, To, Force, Status, Seed with Run and Ended for the app's after-commit hooks, ErrDirty, ErrAhead, ErrNotCurrent; migratetest.Pool, RoundTrip, Fixtures; golang-migrate files as sqlc's schema), keeping a count and a sum per subject, name and day or month in the app's transaction (the nested module models/counter: counter.Schema, Get, Add, Lock for a limit check, Key, Subject, Value, Span Day/Month, Period, ParsePeriod, In and Calendar, ErrKey, ErrSpan, ErrPeriod), declaring listing column names, seed names and counter names once as typed Go values instead of repeated strings, writing a report as a :many query whose name ends in Report, which gets a column set <Query>Columns, reading what models generates (keys table.<table>.<T>_<C>, enum.<enum>.<value>, L10n variables, L10n(path), <Type>Columns), or fixing one of its refusals.
+description: How to use models (github.com/epistemer/models), neozp's generators for database models that sqlc generates. Use it when adding labels, enum Label()/Value()/MarshalText()/UnmarshalText() methods and option lists (option.SelectOption, option.Static) or view listings (List<Type> with a listing.Source or listing.Query: search, filters, sort, paging, total, and listing.Has for a filter on a view's array column) to an app's sqlc models, building a table or form package on models' interfaces (option.SelectOption, listing.Source, listing.Labeler), writing the sqlc.yaml gen json block (with emit_pointers_for_null_types and overrides such as decimal.Decimal or time.Time, which column sets read through column.Field) or the genx.yaml entries for models (labels, enums, views, pgx with RegisterTypes for pgxpool's AfterConnect, the dir, package and table_prefix parameters), running database migrations and seeds (the nested module models/migrate: migrate.New, Up, To, Force, Status, Seed with Run and Ended for the app's after-commit hooks, ErrDirty, ErrAhead, ErrSkipped, ErrNotCurrent; migratetest.Pool, RoundTrip, Fixtures; golang-migrate files as sqlc's schema), keeping a count and a sum per subject, name and day or month in the app's transaction (the nested module models/counter: counter.Schema, Get, Add, Lock for a limit check, Key, Subject, Value, Span Day/Month, Period, ParsePeriod, In and Calendar, ErrKey, ErrSpan, ErrPeriod), declaring listing column names, seed names and counter names once as typed Go values instead of repeated strings, writing a report as a :many query whose name ends in Report, which gets a column set <Query>Columns, reading what models generates (keys table.<table>.<T>_<C>, enum.<enum>.<value>, L10n variables, L10n(path), <Type>Columns), or fixing one of its refusals.
 ---
 
 # Using models
@@ -409,12 +409,12 @@ func systemAccounts() migrate.Seed {
 
 **Migrations**
 - `Up`, `To(ctx, v)` (0 undoes everything) and `Status(ctx)`, which returns
-  `{Version, Dirty, Latest}` and has `.Current()`.
+  `{Version, Dirty, Latest, Skipped}` and has `.Current()`.
 - `Force(ctx, v)` records `v` as applied and clean **without running any
   SQL** (0 means none applied). Use it only after you have looked at the
   database and repaired it by hand: force the last version that really is
   applied (usually one below the version that failed, when that file rolled back). Forcing past a
-  file skips it; `Force(ctx, 0)` on a live database makes the next `Up`
+  file skips it, and records it as run; `Force(ctx, 0)` on a live database makes the next `Up`
   run every file again.
 - **A file is atomic**: PostgreSQL runs it as one implicit transaction,
   unless it holds its own `BEGIN`/`COMMIT`, so don't put them in. A failed
@@ -423,11 +423,18 @@ func systemAccounts() migrate.Seed {
 - **An enum value can't be used in the file that adds it** (55P04). Put the
   first use in a later file.
 - **A database newer than the files** (an older binary): `ErrAhead`.
+- **A file at or below the database's version that never ran there** (since
+  `migrate/v0.9.0`, A13): `ErrSkipped`, which names it, and `Current()` is
+  false. It happens when branches with migrations are joined in another order
+  than their numbers. Give the late one the next free number; for a database
+  that must be kept, make its changes by hand and then `Force` the version that
+  it is at. The versions that ran are in `schema_migrations_run`, and a database
+  from before that table counts as having run every file up to its number.
 - **Replicas starting together:** `Up`, `To` and `Seed` each hold the
   Migrator's advisory lock for the whole call, so a second runner waits as
   long as its context allows, then finds the work done. Each call takes a
   second connection from the pool for the lock, so the pool needs at least
-  two. `Status` takes no lock, and reports `Dirty` while another runner is
+  two. `Status` takes one connection and no lock, and reports `Dirty` while another runner is
   inside a migration.
 - **A cancelled context** stops after the migration in progress and
   returns the context's error. The runner steps one migration at a time,

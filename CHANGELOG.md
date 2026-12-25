@@ -1,5 +1,18 @@
 # Changelog
 
+## migrate/v0.9.0 (unreleased)
+
+- **A skipped migration stops the start** (amendment A13). golang-migrate keeps
+  one number for a database, so a file that came later with a smaller number
+  was never run, `Up` returned no error and `Current()` was true. The versions
+  that ran are kept now, in `schema_migrations_run`. `Up` and `To` refuse a
+  database that lacks one with `ErrSkipped`, which names the files;
+  `Status.Skipped` counts them.
+- **`Force(v)` records every file up to `v` as run:** the way out of such a
+  database, once the changes were made by hand.
+- **When you upgrade:** nothing to do. The first `Up` takes every file up to the
+  database's number as run. `Status` takes a second connection from the pool.
+
 ## v0.8.0 (2026-12-23)
 
 Columns for reports, for arrays and for a program's own rows: amendments A10

@@ -9,7 +9,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"strconv"
 	"time"
 
 	gm "github.com/golang-migrate/migrate/v4"
@@ -28,6 +30,9 @@ var (
 	// ErrAhead is wrapped by Up and To when the database's version is newer
 	// than every file.
 	ErrAhead = errors.New("migrate: the database is newer than the files")
+	// ErrSkipped is wrapped by Up and To when a file at or below the
+	// database's version never ran on it, until Force.
+	ErrSkipped = errors.New("migrate: the database never ran a migration")
 	// ErrNotCurrent is wrapped by Seed unless the database is clean and at
 	// the newest version in the files.
 	ErrNotCurrent = errors.New("migrate: migrations aren't current")
@@ -45,7 +50,7 @@ type Migrator struct {
 	drv      database.Driver
 	m        *gm.Migrate
 	latest   uint
-	versions map[uint]bool
+	versions map[uint]string // each version's file
 }
 
 // Status is where a database stands against the files.
@@ -53,10 +58,11 @@ type Status struct {
 	Version uint // 0: none applied
 	Dirty   bool
 	Latest  uint // the newest version in the files
+	Skipped int  // how many files at or below Version never ran
 }
 
-// Current reports a clean database at Latest.
-func (s Status) Current() bool { return !s.Dirty && s.Version == s.Latest }
+// Current reports a clean database at Latest that skipped none of the files.
+func (s Status) Current() bool { return !s.Dirty && s.Version == s.Latest && s.Skipped == 0 }
 
 // New takes the app's pool and its migrations: the files at the root of
 // migrations, named as golang-migrate names them. New creates
@@ -99,16 +105,16 @@ func New(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) (*Migrator, 
 	return mg, nil
 }
 
-// allVersions walks the files: every version, and the newest (0 when
-// there are none).
-func allVersions(src source.Driver) (map[uint]bool, uint, error) {
-	vs := map[uint]bool{}
+// allVersions walks the files: every version with its file's name, and the
+// newest (0 when there are none).
+func allVersions(src source.Driver) (map[uint]string, uint, error) {
+	vs := map[uint]string{}
 	v, err := src.First()
 	if errors.Is(err, fs.ErrNotExist) {
 		return vs, 0, nil
 	}
 	for err == nil {
-		vs[v] = true
+		vs[v] = fileOf(src, v)
 		var next uint
 		next, err = src.Next(v)
 		if err == nil {
@@ -121,9 +127,27 @@ func allVersions(src source.Driver) (map[uint]bool, uint, error) {
 	return vs, v, nil
 }
 
+// fileOf names a version by its up file, or by its down file when it has no
+// other, without the direction.
+func fileOf(src source.Driver, v uint) string {
+	for _, read := range []func(uint) (io.ReadCloser, string, error){src.ReadUp, src.ReadDown} {
+		if f, name, err := read(v); err == nil {
+			f.Close()
+			return fmt.Sprintf("%d_%s", v, name)
+		}
+	}
+	return strconv.FormatUint(uint64(v), 10)
+}
+
 // Status reports the applied version, whether a failed migration left it
-// dirty, and the newest version in the files.
+// dirty, the newest version in the files, and how many files up to the
+// applied version never ran. It takes a second connection from the pool,
+// besides the one New holds.
 func (m *Migrator) Status(ctx context.Context) (Status, error) {
+	return m.status(ctx, m.pool)
+}
+
+func (m *Migrator) status(ctx context.Context, db querier) (Status, error) {
 	if err := ctx.Err(); err != nil {
 		return Status{}, err
 	}
@@ -134,22 +158,28 @@ func (m *Migrator) Status(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	return Status{Version: v, Dirty: dirty, Latest: m.latest}, nil
+	never, err := m.skipped(ctx, db, v)
+	if err != nil {
+		return Status{}, err
+	}
+	return Status{Version: v, Dirty: dirty, Latest: m.latest, Skipped: len(never)}, nil
 }
 
 // Up applies every migration not yet applied. Nothing to apply is no error.
+// A file at or below the database's version that never ran there is refused
+// with ErrSkipped, and nothing runs.
 func (m *Migrator) Up(ctx context.Context) error {
-	return m.locked(ctx, func(*pgxpool.Conn) error { return m.walk(ctx, m.latest) })
+	return m.locked(ctx, func(conn *pgxpool.Conn) error { return m.walk(ctx, conn, m.latest) })
 }
 
 // To migrates up or down to version; 0 undoes every migration and empties
 // the seeds' record, since every seeded row went with the tables.
 func (m *Migrator) To(ctx context.Context, version uint) error {
-	if version != 0 && !m.versions[version] {
+	if _, ok := m.versions[version]; version != 0 && !ok {
 		return fmt.Errorf("migrate: no migration %d in the files", version)
 	}
-	return m.locked(ctx, func(*pgxpool.Conn) error {
-		if err := m.walk(ctx, version); err != nil {
+	return m.locked(ctx, func(conn *pgxpool.Conn) error {
+		if err := m.walk(ctx, conn, version); err != nil {
 			return err
 		}
 		if version == 0 {
@@ -183,18 +213,21 @@ func (m *Migrator) locked(ctx context.Context, f func(conn *pgxpool.Conn) error)
 	return f(conn)
 }
 
-// Force records version as applied and clean without running anything:
-// the way out of a dirty database once it was repaired by hand. 0 records
-// that no migration is applied.
+// Force records version as applied and clean without running anything, and
+// every file up to it as run: the way out of a dirty database, and of one
+// that skipped a migration, once it was repaired by hand. 0 records that no
+// migration is applied.
 func (m *Migrator) Force(ctx context.Context, version uint) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	v := int(version)
 	if version == 0 {
 		v = database.NilVersion
 	}
-	return m.m.Force(v)
+	return m.locked(ctx, func(conn *pgxpool.Conn) error {
+		if err := m.recordAllTo(ctx, conn, version); err != nil {
+			return err
+		}
+		return m.m.Force(v)
+	})
 }
 
 // Close gives back the connection New held; the pool stays the app's.
@@ -208,12 +241,12 @@ func (m *Migrator) Close() error {
 // stops it after the migration in progress. (golang-migrate's own
 // GracefulStop races with itself under the race detector.) It runs under
 // runnerLock, so golang-migrate's own lock is free when it asks.
-func (m *Migrator) walk(ctx context.Context, target uint) error {
+func (m *Migrator) walk(ctx context.Context, conn *pgxpool.Conn, target uint) error {
+	if err := m.keepRecord(ctx, conn); err != nil {
+		return err
+	}
 	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		st, err := m.Status(ctx)
+		st, err := m.status(ctx, conn)
 		if err != nil {
 			return err
 		}
@@ -223,12 +256,17 @@ func (m *Migrator) walk(ctx context.Context, target uint) error {
 		if st.Version > st.Latest {
 			return fmt.Errorf("%w: it is at version %d, and the files end at %d", ErrAhead, st.Version, st.Latest)
 		}
+		if st.Skipped > 0 {
+			return m.skippedErr(ctx, conn, st.Version)
+		}
 		if st.Version == target {
 			return nil
 		}
 		step := 1
 		if st.Version > target {
 			step = -1
+		} else if err := m.recordNext(ctx, conn, st.Version); err != nil {
+			return err
 		}
 		m.m.LockTimeout = defaultLockTimeout
 		if d, ok := ctx.Deadline(); ok {

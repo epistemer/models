@@ -762,22 +762,25 @@ func (m *Migrator) Up(ctx context.Context) error
 // To migrates up or down to version; 0 undoes every migration.
 func (m *Migrator) To(ctx context.Context, version uint) error
 
-// Force records version as applied and clean without running anything:
-// the way out of a dirty database once it was repaired by hand. 0 records
-// that no migration is applied.
+// Force records version as applied and clean without running anything, and
+// every file up to it as run (A13): the way out of a dirty database, and of
+// one that skipped a migration, once it was repaired by hand. 0 records that
+// no migration is applied.
 func (m *Migrator) Force(ctx context.Context, version uint) error
 
 // Status reports the applied version, whether a failed migration left it
-// dirty, and the newest version in the files.
+// dirty, the newest version in the files, and how many files up to the
+// applied version never ran (A13).
 func (m *Migrator) Status(ctx context.Context) (Status, error)
 
 type Status struct {
 	Version uint // 0: none applied
 	Dirty   bool
 	Latest  uint // the newest version in the files
+	Skipped int  // how many files at or below Version never ran (A13)
 }
 
-// Current reports a clean database at Latest.
+// Current reports a clean database at Latest that skipped none of the files.
 func (s Status) Current() bool
 
 // Seed applies each seed not yet recorded, in order, each in its own
@@ -804,6 +807,7 @@ func (m *Migrator) Close() error
 var (
 	ErrDirty      = errors.New("migrate: the database is dirty")
 	ErrAhead      = errors.New("migrate: the database is newer than the files")
+	ErrSkipped    = errors.New("migrate: the database never ran a migration") // A13
 	ErrNotCurrent = errors.New("migrate: migrations aren't current") // from Seed (M4)
 )
 ```
@@ -824,12 +828,21 @@ var (
   binary against a newer database, `Up` and `To` return an error wrapping
   `ErrAhead` that names both versions. `Status` reports it, with `Version`
   greater than `Latest`.
+- **A skipped file (A13).** When a file at or below the database's version
+  never ran on it, `Up` and `To` return an error wrapping `ErrSkipped` that
+  names each such file, and nothing runs. `Status` counts them in `Skipped`,
+  so `Current()` is false and `Seed` refuses. The versions that ran are in
+  `schema_migrations_run(version bigint PRIMARY KEY, recorded_at timestamptz
+  NOT NULL)`, in the pool's current schema. A database from before it has its
+  number alone: the first `Up`, `To` or `Force` takes every file up to that
+  number as run, once.
 - **Runners.** `Up`, `To` and `Seed` each hold one PostgreSQL advisory
   lock, the Migrator's, for the whole call, and check the database's state
   under it. A second runner, such as another replica starting, waits for
   the first as long as its context allows, then finds the work done. Each
   call takes a second connection from the pool for the lock, besides the
-  one `New` holds, so the pool needs at least two. `Status` takes no lock:
+  one `New` holds, so the pool needs at least two. `Status` takes one for
+  its reads, and no lock:
   while another runner is inside a migration, it reports that version as
   `Dirty`.
 - **Stopping.** A cancelled context stops the run after the migration in
@@ -1702,3 +1715,32 @@ listing.Filter{Column: c.Statuses.Name, Op: listing.Has, Value: models.OrderStat
 **What it changes for an app.** Generated sets gain a field for each such
 array. `column.Value` holds a slice, so Go no longer compares two with `==`:
 compare the field of their kind, or use `reflect.DeepEqual` in a test.
+
+### A13. A record of the migrations that ran (2026-12-25, for migrate/v0.9.0)
+
+Additive, and decided for epistemer: an app found the fault, and asked for
+this.
+
+golang-migrate keeps one number for a database, the newest version that it
+ran. A file that comes later with a smaller number is never run. `Up` returned
+no error, `Status` counted the database as current, and the program started
+without a table. It happens when branches that each add a migration are joined
+in another order than their numbers, on a database that lived through it.
+
+- **`schema_migrations_run`** has each version that ran.
+- **`ErrSkipped`**, from `Up` and `To`, names the files that never did.
+- **`Status.Skipped`** counts them, and `Current()` is false with any.
+- **`Force(v)`** records every file up to `v` as run, so it is the way out here
+  too.
+
+| | Choice | Taken | Alternative |
+|---|---|---|---|
+| R1 | What a skipped file does | Stops `Up` and `To` | Run it late: it was written for the schema of its number, and nobody tested it on a later one |
+| R2 | When a version is recorded | Before its file runs, and only those at or below the database's number count | After it: a program that stops in between would leave a whole database refused |
+| R3 | A database from before the record | Every file up to its number counts as run, once | Refuse it until somebody says so |
+| R4 | One that is newer than the files | Left alone: the program whose files it ran makes the record | Record what these files know, and refuse the newer program later |
+| R5 | How `Status` tells | A count, so that two of them still compare with `==`; the error has the names | A list of versions |
+| R6 | A file that was edited after it ran | Not told | A sum of each file's text in the record, which would refuse a database over a comment |
+
+**What it changes for an app.** Nothing, on a database that ran every file. A
+check of its own that lists every table meets one more.
