@@ -13,6 +13,8 @@ package partition
 //   - partition_while_open(table, name, definition) declares an index that only
 //     open partitions have; definition is what create index has after the table.
 //     partition_index_drop(table, name) takes it back.
+//   - partition_trigger_drop(table, name) drops a trigger from a table and from its
+//     partitions, which have one of their own when it runs once a statement.
 //   - partition_forget(table) forgets what was declared for a table: for a down
 //     migration, before it drops the table.
 const Schema = `create type partition_state as enum ('open', 'closed');
@@ -75,6 +77,16 @@ begin
     end loop;
 end $$;
 
+create function partition_trigger_drop(tab regclass, trg text) returns void language plpgsql as $$
+declare
+    part text;
+begin
+    execute format('drop trigger %I on %s', trg, tab);
+    for part in select c.relname from pg_inherits i join pg_class c on c.oid = i.inhrelid where i.inhparent = tab loop
+        execute format('drop trigger if exists %I on %I', trg, part);
+    end loop;
+end $$;
+
 create function partition_forget(tab text) returns void language sql as $$
     delete from partition_indexes where parent = tab;
     delete from partition_dates where parent = tab;
@@ -101,6 +113,7 @@ comment on column partition_view.size_bytes is 'Size in bytes, with indexes';
 // SchemaDown undoes Schema, for the down migration beside it.
 const SchemaDown = `drop view partition_view;
 drop function partition_forget(text);
+drop function partition_trigger_drop(regclass, text);
 drop function partition_index_drop(regclass, text);
 drop function partition_while_open(regclass, text, text);
 drop function partition_follow(regclass, text);

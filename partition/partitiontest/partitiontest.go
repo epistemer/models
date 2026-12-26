@@ -64,6 +64,9 @@ func (always) PartitionsLockWait() time.Duration   { return partition.DefaultLoc
 // a column of partition_follow fails too: PostgreSQL reads no other partition for
 // it, and still locks them all.
 //
+// What waits for the commit, deferred triggers and foreign keys, runs when fn has
+// ended, and counts too. So fn does all that such a check asks for.
+//
 // It judges the queries of fn, whose plans know their values, and not the plan
 // that PostgreSQL may keep after a query's fifth run, which locks every
 // partition whatever the query says. Queries inside a function in SQL are
@@ -81,6 +84,9 @@ func AtMost(t testing.TB, pool *pgxpool.Pool, n int, fn func(tx pgx.Tx) error) {
 		}
 		if err := fn(tx); err != nil {
 			return err
+		}
+		if _, err := tx.Exec(ctx, `set constraints all immediate`); err != nil {
+			return fmt.Errorf("at commit: %w", err)
 		}
 		locked, err := lockedPartitions(ctx, tx)
 		if err != nil {

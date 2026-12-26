@@ -31,6 +31,8 @@ type split struct {
 	parts      []part // oldest first
 	follows    []follow
 	indexes    []index
+	triggers   []trigger
+	locks      []lock // what attaching a partition takes
 }
 
 // part is a partition. A zero from is the beginning of time.
@@ -44,6 +46,27 @@ type part struct {
 type follow struct{ column, typ string }
 
 type index struct{ name, definition string }
+
+// trigger is one that runs once a statement. PostgreSQL gives a partition the
+// table's triggers for each row, and leaves these out.
+type trigger struct {
+	name          string
+	before, after string // its definition, around the table's name
+	enabled       string // pg_trigger.tgenabled
+}
+
+// on is the SQL that puts the trigger on a partition, switched on or off as the
+// table's is.
+func (g trigger) on(part string) string {
+	q := g.before + " ON " + quote(part) + " " + g.after + ";\n"
+	if how := map[string]string{"D": "disable", "A": "enable always", "R": "enable replica"}[g.enabled]; how != "" {
+		q += fmt.Sprintf("alter table %s %s trigger %s;\n", quote(part), how, quote(g.name))
+	}
+	return q
+}
+
+// lock is a lock on a table, whose name is as SQL writes it.
+type lock struct{ table, mode string }
 
 // on is the index's name on a partition.
 func (i index) on(part string) string { return part + "_" + i.name }
@@ -163,6 +186,43 @@ func inspect(ctx context.Context, tx pgx.Tx, name string) (*split, error) {
 				return nil, schemaErr(name, "gives the index %s on its partitions a name longer than PostgreSQL's 63 bytes", i.name)
 			}
 		}
+	}
+
+	rows, err = tx.Query(ctx, `
+		select t.tgname, t.tgenabled::text, pg_get_triggerdef(t.oid), ' ON ' || quote_ident(n.nspname) || '.' || quote_ident(c.relname) || ' '
+		from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
+		where t.tgrelid = $1 and not t.tgisinternal and t.tgtype & 1 = 0 order by 1`, oid)
+	if err != nil {
+		return nil, err
+	}
+	s.triggers, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (g trigger, err error) {
+		var definition, on string
+		if err := r.Scan(&g.name, &g.enabled, &definition, &on); err != nil {
+			return g, err
+		}
+		var ok bool
+		if g.before, g.after, ok = strings.Cut(definition, on); !ok {
+			return g, fmt.Errorf("partition: the trigger %s of table %s can't be read: %s", g.name, name, definition)
+		}
+		return g, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	// attach locks both sides of a foreign key against writers, and each partition of
+	// the side that is referred to: the catalog has a key of its own for each.
+	rows, err = tx.Query(ctx, `
+		select l.tab::regclass::text, case when bool_or(l.fk) then 'share row exclusive' else 'share update exclusive' end
+		from (select $1::oid as tab, false as fk
+			union all select case conrelid when $1 then confrelid else conrelid end, true
+			from pg_constraint where contype = 'f' and (conrelid = $1 or confrelid = $1 and conparentid = 0)) l
+		group by l.tab order by l.tab`, oid)
+	if err != nil {
+		return nil, err
+	}
+	if s.locks, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (l lock, err error) { return l, r.Scan(&l.table, &l.mode) }); err != nil {
+		return nil, err
 	}
 
 	rows, err = tx.Query(ctx, `

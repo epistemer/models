@@ -59,6 +59,16 @@ begin
     end loop;
 end $$;
 
+create function partition_trigger_drop(tab regclass, trg text) returns void language plpgsql as $$
+declare
+    part text;
+begin
+    execute format('drop trigger %I on %s', trg, tab);
+    for part in select c.relname from pg_inherits i join pg_class c on c.oid = i.inhrelid where i.inhparent = tab loop
+        execute format('drop trigger if exists %I on %I', trg, part);
+    end loop;
+end $$;
+
 create function partition_forget(tab text) returns void language sql as $$
     delete from partition_indexes where parent = tab;
     delete from partition_dates where parent = tab;

@@ -1019,6 +1019,7 @@ select partition_while_open('orders', 'waiting', '(state, placed_at)');       --
 | `partition_follow(table, column)` | declares a date or timestamptz column that is always of the key's day; each partition gets a check of it |
 | `partition_while_open(table, name, definition)` | declares an index that a partition loses when it closes, and makes it on the open ones there are |
 | `partition_index_drop(table, name)` | takes that back |
+| `partition_trigger_drop(table, name)` | drops a trigger from the table and its partitions, which have their own when it runs once a statement |
 | `partition_forget(table)` | forgets a table's declarations, before a down migration drops it |
 
 `partition_view` lists the partitions, for `ListPartitionView`: `name`, `parent`, `from_day` (null: from the beginning), `until_day`,
@@ -1054,7 +1055,8 @@ var ErrSchema, ErrNotReady error
   `New` isn't given), and with `ErrNotReady` when today has no partition and none can be made.
 - **`Work`** makes the partitions of the days ahead at any hour, and closes and moves old ones in the quiet hours. An app
   calls it from a job **every hour**. It is safe twice at once and may be cut off anywhere.
-- **It gives way.** No step waits longer than `lock_wait` for a lock, or holds one while it waits for another's. What
+- **It gives way.** No step waits longer than `lock_wait` for a lock, or longer than 100 ms while it holds others, such as
+  those of the tables that foreign keys go to and come from. Nobody else's transaction is ended for it. What
   gave way is tried again by the next call, and is an error, `ErrNotReady`, only while fewer than two partitions are ready
   after today's.
 - **Partitions touch end to end.** The next one begins where the last one ends and goes to the next boundary of `size`
@@ -1063,7 +1065,10 @@ var ErrSchema, ErrNotReady error
 - **Closing** drops the indexes of `partition_while_open`, runs `vacuum (freeze, analyze)`, and moves the partition and its
   indexes to `close_to` if that is set. A closed partition takes every change.
 - **Partitions that others made** are taken as they are, such as the old table of one that was split late. They get
-  their checks in the quiet hours.
+  the checks of `partition_follow` and the table's triggers in the quiet hours.
+- **Triggers that run once a statement** are put on each partition too, since PostgreSQL copies only those for each row
+  and a partition can be written by its own name. `truncate` of the table fires them on the table and on every partition.
+- **`MakeSince`** makes what is missing from a day on, before the first partition and between those there are.
 - **It needs** the tables' owner's rights, and sessions of its own: no pooler that shares one between
   transactions. PostgreSQL locks every partition of a table for a query that doesn't name the key's days, and on the sixth run of
   one that does: set `max_locks_per_transaction` to 1024. `New` logs a warning when the room is too small.
@@ -1079,7 +1084,7 @@ func AtMost(t testing.TB, pool *pgxpool.Pool, n int, fn func(tx pgx.Tx) error)
 - `Check` makes a table's partitions, closes one and opens the next, as months go by.
 - `AtMost` runs `fn` in a transaction that it rolls back, and fails when that locked more than `n` partitions of one
   table, when it touched no split table, or when a table has `n+1` partitions or fewer, since the test would then prove
-  nothing. It judges what the queries say, not the plan PostgreSQL may keep of them.
+  nothing. Deferred triggers and foreign keys run at the end of `fn` and count, so `fn` does all that they ask for. It judges what the queries say, not the plan PostgreSQL may keep of them.
 
 ### 4.14 Package partitionschema (A15)
 
@@ -1854,6 +1859,6 @@ Decided while building it, by Claude as owner; each can be overturned:
 - **`Declare` takes the table alone.** The rule of when a partition may leave (`MayLeave`) comes with leaving. The
   upgrade then doesn't compile until an app has said it for each table, which is meant.
 - **Added to the design:** `MakeSince`, `WithClock`, `WithLogger`, `SchemaDown`, the setting `quiet_zone`, and
-  `partition_index_drop` and `partition_forget` in SQL.
+  `partition_index_drop`, `partition_trigger_drop` and `partition_forget` in SQL.
 - **`AtMost` counts locks,** so a query that names only a column of `partition_follow` fails it: PostgreSQL reads one
   partition for it and locks them all.

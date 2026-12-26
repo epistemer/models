@@ -144,9 +144,9 @@ func (p *Partitions) Work(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// MakeSince makes the partitions from day on that are missing before a
-// table's first one, for old rows that are about to be loaded. The rows of today
-// need no call.
+// MakeSince makes the partitions that are missing from day on, before a
+// table's first one and between those there are, for old rows that are about to be
+// loaded. The rows of today need no call.
 func (p *Partitions) MakeSince(ctx context.Context, t *Table, day time.Time) error {
 	for _, s := range p.sets {
 		if s.table == t.name.String() {
@@ -168,16 +168,17 @@ const tries = 5
 // lock_wait for a lock, and tries again a few times. Nobody else makes
 // partitions meanwhile.
 func (p *Partitions) patiently(ctx context.Context, db beginner, step func(tx pgx.Tx) error) error {
-	wait := max(p.cfg.PartitionsLockWait(), time.Millisecond)
+	wait := p.lockWait()
 	for n := 1; ; n++ {
 		err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 			// The makers wait for each other, whatever lock_timeout is.
 			if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1)`, makerKey); err != nil {
 				return err
 			}
-			_, err := tx.Exec(ctx, `select set_config('lock_timeout', $1, true), set_config('timezone', 'UTC', true), set_config('datestyle', 'ISO', true)`,
-				fmt.Sprint(wait.Milliseconds()))
-			if err != nil {
+			if _, err := tx.Exec(ctx, `select set_config('timezone', 'UTC', true), set_config('datestyle', 'ISO', true)`); err != nil {
+				return err
+			}
+			if err := setLockWait(ctx, tx, wait); err != nil {
 				return err
 			}
 			return step(tx)
@@ -193,6 +194,17 @@ func (p *Partitions) patiently(ctx context.Context, db beginner, step func(tx pg
 	}
 }
 
+// lockWait is the setting, and never 0, which PostgreSQL takes for ever.
+func (p *Partitions) lockWait() time.Duration {
+	return max(p.cfg.PartitionsLockWait(), time.Millisecond)
+}
+
+// setLockWait sets how long the transaction's next statements wait for a lock.
+func setLockWait(ctx context.Context, tx pgx.Tx, wait time.Duration) error {
+	_, err := tx.Exec(ctx, `select set_config('lock_timeout', $1, true)`, fmt.Sprint(max(wait.Milliseconds(), 1)))
+	return err
+}
+
 // The advisory locks: one for whoever makes partitions, one for whoever closes
 // them.
 const (
@@ -200,10 +212,11 @@ const (
 	closerKey int64 = makerKey + 1
 )
 
-// gaveWay reports whether err is a lock that wasn't given in time.
+// gaveWay reports whether err is a lock that wasn't given in time, or a
+// transaction that PostgreSQL ended since it and another waited for each other.
 func gaveWay(err error) bool {
 	var pe *pgconn.PgError
-	return errors.As(err, &pe) && pe.Code == "55P03"
+	return errors.As(err, &pe) && (pe.Code == "55P03" || pe.Code == "40P01")
 }
 
 func quote(name string) string { return pgx.Identifier{name}.Sanitize() }

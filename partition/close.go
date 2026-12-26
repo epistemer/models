@@ -12,7 +12,8 @@ import (
 
 // close does what waits for the quiet hours, one partition at a time, and stops
 // when they end: it closes the partitions that are due, moves closed ones to
-// close_to, and gives those that others made the checks of partition_follow.
+// close_to, and gives those that others made the checks of partition_follow and
+// the table's triggers.
 func (p *Partitions) close(ctx context.Context) error {
 	if ok, err := quiet(p.cfg, p.clock.Now()); err != nil || !ok {
 		return err
@@ -33,7 +34,7 @@ func (p *Partitions) close(ctx context.Context) error {
 	if err := conn.QueryRow(ctx, `select current_setting('lock_timeout'), current_setting('statement_timeout')`).Scan(&c.lock, &c.statement); err != nil {
 		return err
 	}
-	if err := c.waits(ctx, fmt.Sprint(max(p.cfg.PartitionsLockWait(), time.Millisecond).Milliseconds()), "0"); err != nil {
+	if err := c.waits(ctx, fmt.Sprint(p.lockWait().Milliseconds()), "0"); err != nil {
 		return err
 	}
 	var errs []error
@@ -98,7 +99,7 @@ func (c *closer) table(ctx context.Context, s Set) error {
 // part does what is due for one partition. Each step can be cut off and done
 // again.
 func (c *closer) part(ctx context.Context, t *split, p part, to string, due bool) error {
-	if err := c.follow(ctx, t, p); err != nil {
+	if err := errors.Join(c.follow(ctx, t, p), c.guard(ctx, t, p)); err != nil {
 		return err
 	}
 	if p.state == "open" && due {
@@ -134,6 +135,22 @@ func (c *closer) follow(ctx context.Context, t *split, p part) error {
 		}
 		if err == nil && !valid {
 			_, err = c.conn.Exec(ctx, fmt.Sprintf("alter table %s validate constraint %s", quote(p.name), quote(f.checkName())))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// guard gives a partition the triggers of the table that it lacks, since others
+// made it or it was there before them.
+func (c *closer) guard(ctx context.Context, t *split, p part) error {
+	for _, g := range t.triggers {
+		var there bool
+		err := c.conn.QueryRow(ctx, `select exists (select 1 from pg_trigger where tgrelid = to_regclass($1) and tgname = $2)`, quote(p.name), g.name).Scan(&there)
+		if err == nil && !there {
+			_, err = c.conn.Exec(ctx, g.on(p.name))
 		}
 		if err != nil {
 			return err

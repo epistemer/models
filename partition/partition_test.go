@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -503,6 +504,211 @@ func TestAWriterOfAReferringTable(t *testing.T) {
 	work(t, p)
 }
 
+// payments is append-only and refers to two tables; a check of its own runs at commit
+// and forgets to name its days.
+const payments = `
+create table tills (id bigint primary key, name text not null default '');
+create table payers (id bigint primary key, name text not null default '');
+insert into tills values (1); insert into payers values (1), (2);
+create table payments (
+    day date not null, id bigint generated always as identity,
+    till_id bigint not null references tills, payer_id bigint not null references payers,
+    primary key (day, id)
+) partition by range (day);
+create function refuse() returns trigger language plpgsql as $$ begin raise exception '% is append-only', tg_table_name; end $$;
+create trigger no_change before update or delete on payments for each row execute function refuse();
+create trigger no_truncate before truncate on payments for each statement execute function refuse();
+create function look() returns trigger language plpgsql as $$ begin perform count(*) from payments where payer_id = new.payer_id; return null; end $$;
+create constraint trigger look after insert on payments deferrable initially deferred for each row execute function look();
+`
+
+const pay = `insert into payments (day, till_id, payer_id) values ('2026-01-10', 1, 1)`
+
+var paid = partition.Declare(table.Of("payments"))
+
+// TestStatementTriggers: PostgreSQL gives a partition the table's row triggers and
+// leaves out those of a whole statement, so a partition could be emptied behind the
+// back of the table's guard.
+func TestStatementTriggers(t *testing.T) {
+	pool, c := database(t, payments+`
+		create table payments_old (like payments including all);
+		alter table payments attach partition payments_old for values from (minvalue) to ('2026-01-01');
+		create table audit (what text);
+		create function noted() returns trigger language plpgsql as $$ begin insert into audit select tg_table_name || ' ' || count(*) from new_rows; return null; end $$;
+		create trigger "Noted ON it" after insert on payments referencing new table as new_rows for each statement execute function noted();
+		create trigger off before update of till_id on payments for each statement execute function refuse();
+		alter table payments disable trigger off;`), &clock{}
+	c.set("2026-01-10 12:00")
+	p := open(t, pool, quick(), partition.WithClock(c), paid.With(monthly()))
+	const triggers = `select tgname || ' ' || tgenabled::text from pg_trigger where tgrelid = $1::text::regclass and not tgisinternal and tgtype & 1 = 0 order by 1`
+	all := texts(t, pool, triggers, "payments")
+	if len(all) != 3 {
+		t.Fatalf("the table's own: %v", all)
+	}
+	want(t, texts(t, pool, triggers, "payments_2026_01_01"), all...)
+	want(t, texts(t, pool, triggers, "payments_old"))
+	c.set("2026-01-11 03:00") // one that others made gets them in the quiet hours
+	work(t, p)
+	work(t, p)
+	want(t, texts(t, pool, triggers, "payments_old"), all...)
+	for _, q := range []string{"truncate payments", "truncate payments_2026_01_01", "truncate payments_old"} {
+		if _, err := pool.Exec(t.Context(), q); code(err) != "P0001" {
+			t.Errorf("%s: %v", q, err)
+		}
+	}
+	// A statement on the table is one statement.
+	exec(t, pool, pay)
+	want(t, texts(t, pool, `select what from audit`), "payments 1")
+
+	exec(t, pool, `select partition_trigger_drop('payments', 'no_truncate'), partition_trigger_drop('payments', 'off'), partition_trigger_drop('payments', 'no_change')`)
+	exec(t, pool, `drop function refuse()`) // nothing holds it any more
+	c.set("2026-01-12 03:00")
+	work(t, p)
+	exec(t, pool, "truncate payments_2026_01_01")
+}
+
+// TestAWriterOfAReferredTable: a partition gets its foreign keys with a lock on
+// each table that they refer to. While one of those is busy, nobody who writes
+// another waits, and nobody is ended by a deadlock, however long lock_wait is.
+func TestAWriterOfAReferredTable(t *testing.T) {
+	for _, wait := range []time.Duration{300 * time.Millisecond, 3 * time.Second} {
+		t.Run(wait.String(), func(t *testing.T) {
+			t.Parallel()
+			pool, c, cfg := database(t, payments), &clock{}, quick()
+			c.set("2026-01-10 12:00")
+			cfg.wait = wait
+			p := open(t, pool, cfg, partition.WithClock(c), paid.With(monthly()))
+			tables := []string{"payers", "tills"}
+			for i, busy := range tables {
+				other := tables[1-i]
+				c.set([]string{"2026-02-10 12:00", "2026-03-10 12:00"}[i])
+				long, err := pool.Begin(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				exec(t, long, "update "+busy+" set name = 'x'")
+				made := make(chan error, 1)
+				go func() { made <- p.Work(t.Context()) }()
+				time.Sleep(150 * time.Millisecond) // the maker waits for busy now
+				start := time.Now()
+				exec(t, pool, "update "+other+" set name = 'y' where id = 1")
+				if took := time.Since(start); took > 140*time.Millisecond {
+					t.Errorf("a writer of %s waited %s for a writer of %s", other, took, busy)
+				}
+				// Who holds the busy one goes on to the other.
+				time.Sleep(min(wait, 1200*time.Millisecond)) // past deadlock_timeout
+				exec(t, long, "update "+other+" set name = 'z' where id = 1")
+				if err := long.Commit(t.Context()); err != nil {
+					t.Error(err)
+				}
+				if err := <-made; err != nil {
+					t.Error(err)
+				}
+				work(t, p)
+				if n := len(list(t, pool, "payments")); n != 5+i {
+					t.Errorf("%d partitions", n)
+				}
+			}
+		})
+	}
+}
+
+// TestBusyTables: tables that somebody always writes still let a partition be
+// made, when the app writes them in one order, whichever that is. When it doesn't,
+// the maker may have to give way, and still ends nobody's transaction.
+func TestBusyTables(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		orders [][]string
+	}{
+		{"one order", [][]string{{"tills", "payers"}}},
+		{"the other", [][]string{{"payers", "tills"}}},
+		{"both", [][]string{{"tills", "payers"}, {"payers", "tills"}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			pool, clock, cfg := database(t, payments+"create sequence ids start 100;"), &clock{}, quick()
+			clock.set("2026-01-10 12:00")
+			cfg.wait = 300 * time.Millisecond
+			// The maker looks for a deadlock much sooner than the writers, so it is the one
+			// that PostgreSQL would end.
+			hasty := pool.Config()
+			hasty.ConnConfig.RuntimeParams["deadlock_timeout"] = "5ms"
+			makers, err := pgxpool.NewWithConfig(t.Context(), hasty)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer makers.Close()
+			p := open(t, makers, cfg, partition.WithClock(clock), paid.With(monthly()))
+			var stop atomic.Bool
+			var writers sync.WaitGroup
+			for i := range 6 {
+				tables := c.orders[i%len(c.orders)]
+				writers.Go(func() {
+					for !stop.Load() {
+						err := pgx.BeginFunc(t.Context(), pool, func(tx pgx.Tx) error {
+							// Never the same row, so any deadlock is the maker's.
+							for _, tab := range tables {
+								if _, err := tx.Exec(t.Context(), "insert into "+tab+" select nextval('ids')"); err != nil {
+									return err
+								}
+								time.Sleep(3 * time.Millisecond)
+							}
+							return nil
+						})
+						if err != nil {
+							t.Errorf("a writer: %v", err)
+							return
+						}
+					}
+				})
+			}
+			for _, day := range []string{"2026-02-10 12:00", "2026-03-10 12:00", "2026-04-10 12:00"} {
+				clock.set(day)
+				if err := p.Work(t.Context()); err != nil && (len(c.orders) == 1 || !errors.Is(err, partition.ErrNotReady)) {
+					t.Error(err)
+				}
+			}
+			stop.Store(true)
+			writers.Wait()
+			if n := len(list(t, pool, "payments")); n != 7 && len(c.orders) == 1 {
+				t.Errorf("%d partitions", n)
+			}
+		})
+	}
+}
+
+// TestLocksOfAttach: attach takes no lock that the maker didn't have before, on
+// any kind of foreign key, or it would wait for it while it holds the others.
+func TestLocksOfAttach(t *testing.T) {
+	pool, c := database(t, `
+		create table regions (id bigint primary key) partition by range (id);
+		create table regions_a partition of regions for values from (0) to (10);
+		create table regions_b partition of regions for values from (10) to (20);
+		create table people (id bigint primary key);
+		create table notes (id bigint primary key, region bigint references regions, person bigint references people, answers bigint references notes) partition by range (id);
+		create table marks (note bigint references notes, k int) partition by range (k);
+		create table marks_a partition of marks for values from (0) to (10);
+		create table links (note bigint references notes);
+		create table seen (at_end boolean, tab regclass, mode text);
+		create function look() returns event_trigger language plpgsql as $$ begin
+			insert into seen select tg_event = 'ddl_command_end', relation, mode from pg_locks join pg_class c on c.oid = relation
+			where pid = pg_backend_pid() and relkind in ('r', 'p') and relnamespace = 'public'::regnamespace
+				and mode not in ('AccessShareLock', 'RowShareLock', 'RowExclusiveLock');
+		end $$;
+		create event trigger look_before on ddl_command_start when tag in ('ALTER TABLE') execute function look();
+		create event trigger look_after on ddl_command_end when tag in ('ALTER TABLE') execute function look();`), &clock{}
+	c.set("2026-01-10 12:00")
+	open(t, pool, quick(), partition.WithClock(c), partition.Declare(table.Of("notes")).With(monthly()))
+	want(t, texts(t, pool, `select distinct tab::text from seen where at_end and tab::text !~ '^notes_' order by 1`),
+		"links", "marks", "notes", "people", "regions", "regions_a", "regions_b")
+	// The first partition saw none before it, and the last is nobody else's yet. Who
+	// has a share row exclusive lock needn't wait for the weaker one, and a share lock
+	// is a new partition's, from its indexes.
+	want(t, texts(t, pool, `select distinct tab || ' ' || mode from seen a where at_end and tab <> 'notes_2026_04_01'::regclass and mode <> 'ShareLock'
+		and not exists (select 1 from seen b where not b.at_end and b.tab = a.tab and b.mode in (a.mode, 'ShareRowExclusiveLock'))`))
+}
+
 // scanned is a partition in a line of explain, not an index of it.
 var scanned = regexp.MustCompile(` on (notes_before|notes_\d{4}_\d\d_\d\d)( |$)`)
 
@@ -652,6 +858,30 @@ func TestMakeSince(t *testing.T) {
 	if err := p.MakeSince(t.Context(), partition.Declare(table.Of("events")), at("2025-10-15 08:00")); err == nil {
 		t.Error("a table that New doesn't have")
 	}
+}
+
+// TestMakeSinceFillsGaps: partitions that others made may leave days out.
+func TestMakeSinceFillsGaps(t *testing.T) {
+	pool, c := database(t, `create table events (day date not null) partition by range (day);
+		create table events_a partition of events for values from ('2025-09-01') to ('2025-10-01');
+		create table events_b partition of events for values from ('2025-11-10') to ('2025-12-01');
+		create table events_c partition of events for values from ('2026-01-01') to ('2026-02-01');`), &clock{}
+	c.set("2026-01-10 12:00")
+	events := partition.Declare(table.Of("events"))
+	p := open(t, pool, quick(), partition.WithClock(c), events.With(&settings{size: partition.Month, ahead: 2}))
+	since := func(day string) {
+		t.Helper()
+		if err := p.MakeSince(t.Context(), events, at(day)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since("2025-12-05 00:00")
+	if got := list(t, pool, "events"); len(got) != 6 || got[2] != "2025-12-01 2026-01-01 open" {
+		t.Errorf("one gap: %v", got)
+	}
+	since("2025-08-20 00:00")
+	want(t, list(t, pool, "events")[:6], "2025-08-01 2025-09-01 open", "2025-09-01 2025-10-01 open", "2025-10-01 2025-11-01 open",
+		"2025-11-01 2025-11-10 open", "2025-11-10 2025-12-01 open", "2025-12-01 2026-01-01 open")
 }
 
 // TestManyAtOnce: servers that start together make each partition once.
@@ -839,4 +1069,23 @@ func TestAtMost(t *testing.T) {
 		})
 	}
 	want(t, texts(t, pool, `select count(*)::text from order_lines`), "0") // rolled back
+}
+
+// TestAtMostAtCommit: what a check reads at commit counts too.
+func TestAtMostAtCommit(t *testing.T) {
+	pool, c := database(t, payments), &clock{}
+	c.set("2026-01-10 12:00")
+	open(t, pool, quick(), partition.WithClock(c), paid.With(monthly()))
+	insert := func(tx pgx.Tx) error { _, err := tx.Exec(t.Context(), pay); return err }
+	f := &failures{TB: t}
+	partitiontest.AtMost(f, pool, 1, insert)
+	if len(f.msgs) != 1 || !strings.Contains(f.msgs[0], "4 partitions of payments were locked") {
+		t.Errorf("a check at commit that reads every partition: %q", f.msgs)
+	}
+	exec(t, pool, `create or replace function look() returns trigger language plpgsql as $$ begin raise 'unbalanced'; end $$`)
+	f = &failures{TB: t}
+	partitiontest.AtMost(f, pool, 1, insert)
+	if len(f.msgs) != 1 || !strings.Contains(f.msgs[0], "at commit") || !strings.Contains(f.msgs[0], "unbalanced") {
+		t.Errorf("a transaction that couldn't be committed: %q", f.msgs)
+	}
 }

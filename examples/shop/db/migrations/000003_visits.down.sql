@@ -1,6 +1,7 @@
 DROP TABLE shop_visit;
 drop view partition_view;
 drop function partition_forget(text);
+drop function partition_trigger_drop(regclass, text);
 drop function partition_index_drop(regclass, text);
 drop function partition_while_open(regclass, text, text);
 drop function partition_follow(regclass, text);

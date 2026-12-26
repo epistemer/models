@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -90,7 +91,23 @@ func (t *split) ready(today time.Time) int {
 // shouldn't make thousands.
 const mostSince = 600
 
-// since makes the partitions before the first one, back to day.
+// gap is the last stretch of days that no partition holds, of those after day and
+// before the last partition. A zero from is a stretch without a beginning.
+func (t *split) gap(day time.Time) (from, until time.Time, ok bool) {
+	for i := len(t.parts) - 1; i >= 0 && t.parts[i].from.After(day); i-- {
+		from, until = time.Time{}, t.parts[i].from
+		if i > 0 {
+			from = t.parts[i-1].until
+		}
+		if from.Before(until) {
+			return from, until, true
+		}
+	}
+	return from, until, false
+}
+
+// since makes the partitions that are missing from day on, before the last one
+// there is.
 func (p *Partitions) since(ctx context.Context, s Set, day time.Time) error {
 	for n := 0; ; n++ {
 		done := false
@@ -102,19 +119,22 @@ func (p *Partitions) since(ctx context.Context, s Set, day time.Time) error {
 			if len(t.parts) == 0 {
 				return schemaErr(t.name, "has no partition")
 			}
-			first := t.parts[0]
-			if first.from.IsZero() || !first.from.After(day) {
+			after, until, ok := t.gap(day)
+			if !ok {
 				done = true
 				return nil
 			}
-			from, err := s.settings.Size().floor(first.from.AddDate(0, 0, -1))
+			from, err := s.settings.Size().floor(until.AddDate(0, 0, -1))
 			if err != nil {
 				return err
 			}
-			if n == 0 && first.from.Sub(day)/first.from.Sub(from) > mostSince {
+			if n == 0 && until.Sub(day)/until.Sub(from) > mostSince {
 				return fmt.Errorf("partition: MakeSince %s would make more than %d partitions of table %s", day.Format(time.DateOnly), mostSince, t.name)
 			}
-			return p.create(ctx, tx, t, from, first.from)
+			if from.Before(after) {
+				from = after
+			}
+			return p.create(ctx, tx, t, from, until)
 		})
 		if err != nil || done {
 			return err
@@ -131,6 +151,9 @@ func (p *Partitions) create(ctx context.Context, tx pgx.Tx, t *split, from, unti
 	if err := errors.Join(err1, err2); err != nil {
 		return err
 	}
+	if err := p.lock(ctx, tx, t); err != nil {
+		return fmt.Errorf("partition: making %s: %w", name, err)
+	}
 	var q strings.Builder
 	// A partition takes its identity from the table, and its indexes when it is
 	// attached.
@@ -145,6 +168,9 @@ func (p *Partitions) create(ctx context.Context, tx pgx.Tx, t *split, from, unti
 	for _, i := range t.indexes {
 		fmt.Fprintf(&q, "create index %s on %s %s;\n", quote(i.on(name)), quote(name), i.definition)
 	}
+	for _, g := range t.triggers {
+		q.WriteString(g.on(name))
+	}
 	fmt.Fprintf(&q, "alter table %s attach partition %s for values from (%s) to (%s);\n", quote(t.name), quote(name), lo, hi)
 	if _, err := tx.Exec(ctx, q.String()); err != nil {
 		return fmt.Errorf("partition: making %s: %w", name, err)
@@ -154,6 +180,53 @@ func (p *Partitions) create(ctx context.Context, tx pgx.Tx, t *split, from, unti
 	}
 	p.log.InfoContext(ctx, "partition: made", "table", t.name, "partition", name, "from", from.Format(time.DateOnly), "until", until.Format(time.DateOnly))
 	return nil
+}
+
+// atOnce is the longest that attaching a partition waits for a lock while it holds
+// others, and so the longest that a writer of one table waits for a writer of
+// another. It is well below PostgreSQL's deadlock_timeout, a second, after which
+// one of them would be ended.
+const atOnce = 100 * time.Millisecond
+
+// lock takes every lock that attaching a partition needs: the table's, and those
+// of the tables that its foreign keys go to and come from. attach itself would
+// take them one after the other, and hold up whoever writes the first for as long
+// as somebody writes the last. Here only the first is waited for that long, with
+// nothing held. One that is refused after it gives all of them back, and
+// comes first in the next round: that is also the order in which the app takes
+// them, if it has one.
+func (p *Partitions) lock(ctx context.Context, tx pgx.Tx, t *split) error {
+	wait, locks := p.lockWait(), slices.Clone(t.locks)
+	for n := 0; ; n++ {
+		refused := 0
+		err := pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) error { // a savepoint, which gives its locks back
+			var until time.Time
+			for i, l := range locks {
+				patience := wait
+				if refused = i; i == 1 {
+					until = time.Now().Add(min(wait, atOnce))
+				}
+				if i > 0 {
+					patience = time.Until(until)
+				}
+				if err := setLockWait(ctx, tx, patience); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, "lock table only "+l.table+" in "+l.mode+" mode"); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err == nil {
+			return setLockWait(ctx, tx, wait)
+		}
+		if !gaveWay(err) || refused == 0 || n == len(locks) {
+			return err
+		}
+		l := locks[refused]
+		locks = slices.Insert(slices.Delete(locks, refused, refused+1), 0, l)
+	}
 }
 
 // checkName is the name of the check that holds a column to its partition's days.

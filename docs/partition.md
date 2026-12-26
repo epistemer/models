@@ -197,7 +197,8 @@ table, the days, the state, the rows, the size and the tablespace.
 
 **Added while it was built,** each for a need that the design had missed: `MakeSince`, for a load of old rows,
 which find no partition otherwise; `WithClock`, for tests that live on another day; `quiet_zone`, since 02:00 is
-somewhere; and in SQL `partition_index_drop` and `partition_forget`, for later and down migrations.
+somewhere; and in SQL `partition_index_drop`, `partition_trigger_drop` and `partition_forget`, for later and down
+migrations.
 
 ### 4.2 Tests, `partitiontest`
 
@@ -206,7 +207,7 @@ somewhere; and in SQL `partition_index_drop` and `partition_forget`, for later a
 - `AtMost(t, pool, 2, func(tx pgx.Tx) error {...})` fails when the transaction locked
   more than two partitions. **A query that forgets to name its month is right in every
   test and slow only after a year.** This is the test that finds it on the first day. It fails too when the table has too few
-  partitions to tell.
+  partitions to tell. What waits for the commit, such as a deferred trigger, runs at the end and counts too.
 
 ### 4.3 Later: leaving and coming back
 
@@ -276,8 +277,15 @@ the table, and every writer waits behind it. Made apart and then attached, it to
   be locked and searched. A row for which there is no month is an error, so months are
   made well ahead, at every start and by the job, and `Work` fails loudly (`ErrNotReady`) while fewer than two
   are ready.
-- Where another table's foreign key points at this one, attaching also waits for that
-  table's writers. So each step runs under `lock_timeout` (one second) and is tried again.
+- Attaching locks every table that a foreign key of this one points at, and every one whose foreign key points here,
+  against their writers. PostgreSQL takes those locks one after the other: whoever writes the first table then waits for
+  whoever writes the last, and with tables that are written all the time some of those writers were ended by a
+  deadlock. So the module takes them all itself, before it attaches. It waits up to `lock_wait` (one second) for the first,
+  with nothing held, and a tenth of a second for the rest together. When one is refused it gives all of them back and
+  begins again with that one.
+- PostgreSQL gives a partition the table's triggers for each row, and leaves out those that run once a statement. So
+  `truncate` of one partition would get past a trigger that forbids it for the table. The module gives each
+  partition these too.
 - One maker at a time, under an advisory lock.
 
 **Closing** runs one month at a time: `drop index concurrently`, `vacuum (freeze)`, and the
