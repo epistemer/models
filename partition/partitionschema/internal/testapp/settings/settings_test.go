@@ -26,12 +26,21 @@ var _ partition.Settings = orders{}
 
 func TestGenerated(t *testing.T) { cfgxtest.AssertGenerated(t) }
 
-func load(env map[string]string) (*Serve, error) {
-	return LoadServe(context.Background(), cfgx.WithEnv(env))
+// load closes the store after the test: Windows can't remove an open file.
+func load(t *testing.T, env map[string]string) (*Serve, error) {
+	s, err := LoadServe(context.Background(), cfgx.WithEnv(env))
+	if err == nil {
+		t.Cleanup(func() {
+			if err := s.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	return s, err
 }
 
 func TestDefaults(t *testing.T) {
-	s, err := load(map[string]string{"TOY_STORAGE_BOLT": t.TempDir() + "/app.db"})
+	s, err := load(t, map[string]string{"TOY_STORAGE_BOLT": t.TempDir() + "/app.db"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,13 +61,13 @@ func TestRefusals(t *testing.T) {
 		{"ORDERS_AHEAD", "2", "1"},
 		{"PAGE_VISITS_CLOSE_AFTER_DAYS", "0", "-1"},
 	} {
-		env := map[string]string{"TOY_STORAGE_BOLT": t.TempDir() + "/app.db"}
-		env["TOY_PARTITIONS_"+c.key] = c.good
-		if _, err := load(env); err != nil {
+		env := func(value string) map[string]string {
+			return map[string]string{"TOY_STORAGE_BOLT": t.TempDir() + "/app.db", "TOY_PARTITIONS_" + c.key: value}
+		}
+		if _, err := load(t, env(c.good)); err != nil {
 			t.Errorf("%s=%s: %v", c.key, c.good, err)
 		}
-		env["TOY_PARTITIONS_"+c.key] = c.bad
-		if _, err := load(env); err == nil {
+		if _, err := load(t, env(c.bad)); err == nil {
 			t.Errorf("%s=%s was accepted", c.key, c.bad)
 		}
 	}
