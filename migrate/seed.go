@@ -10,8 +10,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Seed is data an environment adds once: demo rows, a first organiser, the
-// accounts a ledger opens. Run may use the app's sqlc queries (a pgx.Tx is
+// Seed is data an environment adds once: demo rows, a first organiser, a
+// shop's first products. Run may use the app's sqlc queries (a pgx.Tx is
 // their DBTX) or call the app's own functions over tx, so the data passes
 // the app's rules (A8).
 type Seed struct {

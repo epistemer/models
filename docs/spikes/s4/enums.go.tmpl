@@ -2,8 +2,8 @@
 package {{ .PackageName }}
 
 import (
-	i "zp/i18n"
-	"zp/types"
+	i "example.com/shop/i18n"
+	"example.com/shop/types"
 )
 
 {{- range .Enums }}
@@ -14,11 +14,11 @@ var (
 	{{- end }}
 )
 
-func (t {{ $typ.Pascal }}) Value_() string {
+func (t {{ $typ.Pascal }}) Value() string {
 	return string(t)
 }
 
-func (t {{ $typ.Pascal }}) Label_() i.Ter {
+func (t {{ $typ.Pascal }}) Label() i.Ter {
 	switch t {
 	{{- range .Values }}
 	case {{ .VarName }}:
