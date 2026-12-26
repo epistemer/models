@@ -257,7 +257,7 @@ app's zone), changed in the app's transaction (interface §4.10):
 ```go
 cal := counter.In(cairo)
 day, _ := cal.Period(counter.Day, now)
-key := counter.Key{Subject: counter.Subject{Type: "merchant", ID: "42"}, Name: "transfers", Period: day}
+key := counter.Key{Subject: counter.Subject{Type: "customer", ID: "42"}, Name: "orders", Period: day}
 
 v, err := counter.Lock(ctx, tx, key) // check a limit safely
 if v[0].Count+1 > limit { /* refuse */ }
@@ -288,7 +288,7 @@ refusal and limit.
 | Document | Answers |
 |----------|---------|
 | [docs/interface.md](docs/interface.md) | The contract: what an app writes and gets back (locked) |
-| [docs/adr/](docs/adr/) | Why: the design (0001), the zp spike (0002), the test module (0003), zp on models (0004), listings of views (0005), UI interfaces (0006), column sets (0007, 0008), reports (0011) |
+| [docs/adr/](docs/adr/) | Why: the design (0001), the labels spike (0002), the test module (0003), models on a large schema (0004), listings of views (0005), UI interfaces (0006), column sets (0007, 0008), reports (0011) |
 | [docs/roadmap.md](docs/roadmap.md) | The plan, with a done-when for each item |
 | [docs/status.md](docs/status.md) | The log of working sessions |
 | [CHANGELOG.md](CHANGELOG.md) | Releases |
