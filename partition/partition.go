@@ -97,7 +97,7 @@ type Partitions struct {
 // Every table that a migration calls partition_follow or partition_while_open
 // for must be among them: nobody else makes its partitions.
 func New(ctx context.Context, pool *pgxpool.Pool, cfg Config, opts ...Option) (*Partitions, error) {
-	o := options{clock: systemClock{}, log: slog.Default()}
+	var o options
 	for _, opt := range opts {
 		if opt != nil {
 			opt.apply(&o)
@@ -105,6 +105,12 @@ func New(ctx context.Context, pool *pgxpool.Pool, cfg Config, opts ...Option) (*
 	}
 	if cfg == nil {
 		cfg = defaults{}
+	}
+	if o.clock == nil {
+		o.clock = systemClock{}
+	}
+	if o.log == nil {
+		o.log = slog.Default()
 	}
 	p := &Partitions{pool: pool, cfg: cfg, sets: o.sets, clock: o.clock, log: o.log}
 	if err := p.check(ctx); err != nil {
