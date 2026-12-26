@@ -22,14 +22,15 @@ status.UnmarshalText([]byte("bogus"))             // an error: not a value of Or
 cfg.AfterConnect = models.RegisterTypes            // pgxpool: enums and enum arrays
 
 // import "github.com/epistemer/models/listing"
-rows, total, err := q.ListShopOrderListView(ctx, listing.Query{  // a page of a view
-	Search: "ann", SearchIn: []string{"email"},
-	Filters: []listing.Filter{{Column: "status", Op: listing.Eq, Value: models.OrderStatusPaid}},
-	Sort:    []listing.Sort{{Column: "placed_at", Desc: true}, {Column: "id"}},
-	Limit:   20,
+// import "github.com/epistemer/models/column"
+o := models.ShopOrderListViewColumns
+paid := column.Where(q.ListShopOrderListView, o.Status.Is(models.OrderStatusPaid)) // a view, narrowed
+rows, total, err := paid(ctx, listing.Query{       // a page of it
+	Search: "ann", SearchIn: []string{o.Email.Name},
+	Sort:   []listing.Sort{{Column: o.PlacedAt.Name, Desc: true}, {Column: o.ID.Name}},
+	Limit:  20,
 })
 
-// import "github.com/epistemer/models/column"
 rows, err := q.OrdersReport(ctx, params)           // a report: your own :many query
 c := models.OrdersReportColumns                    // its columns: name, label, kind, getter
 c.Paid.Label.T(ctx)                                // "Paid", or its translation

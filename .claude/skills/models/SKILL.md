@@ -1,6 +1,6 @@
 ---
 name: models
-description: How to use models (github.com/epistemer/models), neozp's generators for database models that sqlc generates. Use it when adding labels, enum Label()/Value()/MarshalText()/UnmarshalText() methods and option lists (option.SelectOption, option.Static) or view listings (List<Type> with a listing.Source or listing.Query: search, filters, sort, paging, total, and listing.Has for a filter on a view's array column) to an app's sqlc models, building a table or form package on models' interfaces (option.SelectOption, listing.Source, listing.Labeler), writing the sqlc.yaml gen json block (with emit_pointers_for_null_types and overrides such as decimal.Decimal or time.Time, which column sets read through column.Field) or the genx.yaml entries for models (labels, enums, views, pgx with RegisterTypes for pgxpool's AfterConnect, the dir, package and table_prefix parameters), running database migrations and seeds (the nested module models/migrate: migrate.New, Up with AskSkipped or RunSkipped, To, Force, Status, Runs for the history of every run, Seed with Run and Ended for the app's after-commit hooks, ErrDirty, ErrAhead, ErrSkipped, ErrNotCurrent; migratetest.Pool, RoundTrip, Fixtures; golang-migrate files as sqlc's schema), keeping a count and a sum per subject, name and day or month in the app's transaction (the nested module models/counter: counter.Schema, Get, Add, Lock for a limit check, Key, Subject, Value, Span Day/Month, Period, ParsePeriod, In and Calendar, ErrKey, ErrSpan, ErrPeriod), declaring listing column names, seed names and counter names once as typed Go values instead of repeated strings, writing a report as a :many query whose name ends in Report, which gets a column set <Query>Columns, reading what models generates (keys table.<table>.<T>_<C>, enum.<enum>.<value>, L10n variables, L10n(path), <Type>Columns), or fixing one of its refusals.
+description: How to use models (github.com/epistemer/models), neozp's generators for database models that sqlc generates. Use it when adding labels, enum Label()/Value()/MarshalText()/UnmarshalText() methods and option lists (option.SelectOption, option.Static) or view listings (List<Type> with a listing.Source or listing.Query: search, filters, sort, paging, total, listing.Has for a filter on a view's array column, and column.Where with c.State.Is(v), Not, From, To, Before or Has for a filter that the program writes) to an app's sqlc models, building a table or form package on models' interfaces (option.SelectOption, listing.Source, listing.Labeler), writing the sqlc.yaml gen json block (with emit_pointers_for_null_types and overrides such as decimal.Decimal or time.Time, which column sets read through column.Field) or the genx.yaml entries for models (labels, enums, views, pgx with RegisterTypes for pgxpool's AfterConnect, the dir, package and table_prefix parameters), running database migrations and seeds (the nested module models/migrate: migrate.New, Up with AskSkipped or RunSkipped, To, Force, Status, Runs for the history of every run, Seed with Run and Ended for the app's after-commit hooks, ErrDirty, ErrAhead, ErrSkipped, ErrNotCurrent; migratetest.Pool, RoundTrip, Fixtures; golang-migrate files as sqlc's schema), keeping a count and a sum per subject, name and day or month in the app's transaction (the nested module models/counter: counter.Schema, Get, Add, Lock for a limit check, Key, Subject, Value, Span Day/Month, Period, ParsePeriod, In and Calendar, ErrKey, ErrSpan, ErrPeriod), declaring listing column names, seed names and counter names once as typed Go values instead of repeated strings, writing a report as a :many query whose name ends in Report, which gets a column set <Query>Columns, reading what models generates (keys table.<table>.<T>_<C>, enum.<enum>.<value>, L10n variables, L10n(path), <Type>Columns), or fixing one of its refusals.
 ---
 
 # Using models
@@ -12,11 +12,11 @@ own rows, arrays), **`migrate/v0.8.1`** (2026-12-14) and **`counter/v0.1.0`**
 go.mod; if one is newer, read the repo's CHANGELOG.md (the nested modules
 are tagged `migrate/vX.Y.Z` and `counter/vX.Y.Z`). The contract is
 [docs/interface.md](https://github.com/epistemer/models/blob/main/docs/interface.md)
-(locked 2026-11-14, amendments A1–A12); when this skill and that file
+(locked 2026-11-14, amendments A1–A14); when this skill and that file
 disagree, the file wins. The why is ADR 0001, ADR 0005 for views, ADR 0006
 for the UI interfaces, ADR 0007 for column sets, ADR 0008 for reading any
 field type, ADR 0009 for migrations and seeds, ADR 0010 for counters and
-ADR 0011 for reports. What is marked A10, A11 or A12 needs v0.8.0. A
+ADR 0011 for reports. What is marked A10, A11 or A12 needs v0.8.0, and A14 v0.9.0. A
 complete app is `examples/shop`. The source is
 https://github.com/epistemer/models. Load the `i18n` skill too (models'
 labels are i18n keys), and the `genx` skill for the manifest.
@@ -190,9 +190,11 @@ makes `go mod tidy` fail. Run `go mod tidy -e`, then `go tool genx`, then
 // Column names are plain strings in listing; take them from the generated
 // column set, so a renamed column breaks the build, not the page.
 c := models.OrderListViewColumns
-rows, total, err := q.ListOrderListView(ctx, listing.Query{
+// What the program itself asks goes in column.Where (A14, v0.9.0): another
+// view's column doesn't compile.
+paid := column.Where(q.ListOrderListView, c.Status.Is(models.OrderStatusPaid), c.PlacedAt.From(monday))
+rows, total, err := paid(ctx, listing.Query{
 	Search:   "ann", SearchIn: []string{c.Email.Name, c.Note.Name}, // CAST(col AS text) ILIKE, OR'd, escaped
-	Filters:  []listing.Filter{{Column: c.Status.Name, Op: listing.Eq, Value: models.OrderStatusPaid}},
 	Sort:     []listing.Sort{{Column: c.PlacedAt.Name, Desc: true}, {Column: c.ID.Name}}, // end on a unique column
 	Limit:    20, Offset: 40, // 0: no limit
 	NoTotal:  false,          // true (A6, v0.6.0): run no count, total is -1
@@ -201,6 +203,12 @@ rows, total, err := q.ListOrderListView(ctx, listing.Query{
 type Q interface { models.Querier; models.Listings }
 ```
 
+- **A filter that the program writes** (A14, v0.9.0) is a question to a column:
+  `Is`, `Not`, `From`, `To`, `Before`, and `Has` on an array. Each gives a
+  `column.Only[Row]`; take `...column.Only[Row]` in a helper that narrows one
+  view, never a column's name. A value of another kind, a null or an unknown
+  option panics there, so never pass what a person typed. `Only.Filter()` is the
+  `listing.Filter` for a `Query` built by hand.
 - Package `github.com/epistemer/models/listing`: `Query`, `Filter`, `Op`
   (`Eq Ne Lt Le Gt Ge`, and `Has` for an array), `Sort`, `Build` (for generated code), `ErrQuery`,
   `Source` (`ListingQuery() Query`; a table implements it with its own
@@ -236,7 +244,8 @@ type Q interface { models.Querier; models.Listings }
   variable.
 - **Rows by what another table has of them** (A12, v0.8.0): hold it in
   the view as an array and filter with
-  `{Column: c.Statuses.Name, Op: listing.Has, Value: models.OrderStatusPaid}`
+  `c.Statuses.Has(models.OrderStatusPaid)` (A14; before v0.9.0
+  `{Column: c.Statuses.Name, Op: listing.Has, Value: models.OrderStatusPaid}`)
   (`$n = ANY(col)`), never a query of the page's own. One value a filter; an
   empty or null array holds none. In the view: cast it
   (`ARRAY(SELECT o.status …)::order_status[]`), or sqlc types it

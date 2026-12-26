@@ -33,6 +33,19 @@ taken for you, what's next, and what's waiting on you.
 - **Decided for you:** R1 to R6 in interface §11, A13.
 - **Next:** Gemini's review, then the tag `migrate/v0.9.0`.
 
+## 2026-12-25: filters that know whose rows they keep (A14)
+
+- **Landed:** `Is`, `Not`, `From`, `To`, `Before` and `Has` on `column.Column`,
+  `column.Only` and `column.Where`. Tested on PostgreSQL with a value of each
+  kind, as sqlc gives it and as Go code writes it.
+- **Decided for you:** W1 to W6 in interface §11, A14. Additive: `listing.Filter`
+  and every generated file stay as they are.
+- **Tried first in an app:** its filters were changed over, and its page tests
+  pass. That settled `Where`: many of them narrow a listing method directly, and
+  a filter in a `Query` would have lost whose rows it is about.
+- **Next:** a cross-model review, then tag `v0.9.0`; ui's link to a filtered
+  table (its A29) waits for the tag.
+
 ## 2026-12-22: columns that hold several values (A12)
 
 - **Landed:** `column.Many`, `Column.Elem`, `Value.Many` and `column.Each`;
