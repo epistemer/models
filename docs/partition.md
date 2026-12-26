@@ -65,8 +65,9 @@ of the two it is from the column's type.
 
 **Dates beside the id.** `partition_follow('orders', 'placed_at')` says that a column
 always falls on the id's day. Each partition then gets a `check` on it, which
-refuses a row whose two dates differ, and lets PostgreSQL skip the other months for
-a query that names only `placed_at`.
+refuses a row whose two dates differ, and lets PostgreSQL leave the other months unread for
+a query that names only `placed_at`. It still locks them all to find that out, so a
+query that runs often names the key: `id >= dated_id_floor($since)`.
 
 ## 3. Keys that are unique for ever
 
@@ -138,7 +139,79 @@ insert into orders (id, customer_id, placed_at, state)
 values (dated_id(@placed_at, 'orders_seq'), @customer_id, @placed_at, @state) returning id;
 ```
 
-**Go says what SQL can't:** what must be settled before a month may leave.
+**Go names the table and gives it its settings:**
+
+```go
+var Orders = partition.Declare(models.OrderTable)
+
+parts, err := partition.New(ctx, pool, cfg, Orders.With(ordersPartitions{cfg}))
+if err != nil {
+	return err // ErrSchema: the database isn't as declared, and what differs
+}
+j.HandleKind(PartitionWork, func(ctx context.Context, _ jobs.Run) error { return parts.Work(ctx) }) // every hour
+```
+
+- `models.OrderTable` is generated, by a new small generator, `tables`: one typed name
+  for each table. A table that is renamed breaks the build.
+- Partitions themselves are never written in a migration: there is always a next
+  month. `Work` makes them, and `New` makes what is missing before the app serves.
+- A table that a migration calls `partition_follow` or `partition_while_open` for, and that
+  isn't given to `New`, is `ErrSchema`: nobody would make its partitions.
+
+### 4.1 The Go API
+
+Built, as [interface.md §4.12](interface.md#412-package-partition-a15) has it:
+
+```go
+package partition // import "github.com/epistemer/models/partition"
+
+const Schema, SchemaDown = `...`, `...`
+
+func Declare(t table.Name) *Table
+func (t *Table) Name() table.Name
+func (t *Table) With(s Settings) Set // nil: the defaults
+
+func New(ctx context.Context, pool *pgxpool.Pool, cfg Config, opts ...Option) (*Partitions, error)
+func (p *Partitions) Work(ctx context.Context) error                                      // all that is due; safe to repeat
+func (p *Partitions) MakeSince(ctx context.Context, t *Table, day time.Time) error        // before old rows are loaded
+func WithClock(c Clock) Option
+func WithLogger(l *slog.Logger) Option
+
+type Settings interface { // one table's (§6)
+	Size() Size // Week, Month, Quarter
+	Ahead() int
+	CloseAfterDays() int
+	CloseTo() string
+}
+type Config interface { // what the tables share
+	PartitionsQuietHours() string
+	PartitionsQuietZone() *time.Location
+	PartitionsLockWait() time.Duration
+}
+
+var ErrSchema, ErrNotReady error
+```
+
+The list for a page is a view, `partition_view`, which models turns into a listing: the
+table, the days, the state, the rows, the size and the tablespace.
+
+**Added while it was built,** each for a need that the design had missed: `MakeSince`, for a load of old rows,
+which find no partition otherwise; `WithClock`, for tests that live on another day; `quiet_zone`, since 02:00 is
+somewhere; and in SQL `partition_index_drop` and `partition_forget`, for later and down migrations.
+
+### 4.2 Tests, `partitiontest`
+
+- `Check(t, pool, tables...)` takes the tables through their life on the test's own database, which was
+  just migrated: partitions are made, one is closed, and the next ones are opened, months later.
+- `AtMost(t, pool, 2, func(tx pgx.Tx) error {...})` fails when the transaction locked
+  more than two partitions. **A query that forgets to name its month is right in every
+  test and slow only after a year.** This is the test that finds it on the first day. It fails too when the table has too few
+  partitions to tell.
+
+### 4.3 Later: leaving and coming back
+
+None of this is in the released API until it does something. `Declare` then takes a second value, so the
+upgrade doesn't compile until each table says when a month may leave:
 
 ```go
 var Orders = partition.Declare(models.OrderTable, partition.Rules{MayLeave: settled})
@@ -155,37 +228,9 @@ func settled(ctx context.Context, tx pgx.Tx, s partition.Span) ([]partition.Hold
 ```
 
 ```go
-parts, err := partition.New(ctx, pool, files, Orders.With(cfg.OrdersPartitions()))
-if err != nil {
-	return err // ErrSchema: the database isn't as declared, and what differs
-}
-j.HandleKind(PartitionWork, func(ctx context.Context, _ jobs.Run) error { return parts.Work(ctx) })
-```
-
-- `models.OrderTable` is generated, by a new small generator, `tables`: one typed name
-  for each table. A table that is renamed breaks the build.
-- `Rules.MayLeave` has no default, and `Declare` panics without one, at start.
-  `partition.Never` and `partition.Anytime` say it on purpose.
-- Partitions themselves are never written in a migration: there is always a next
-  month. `Work` makes them, and `New` makes what is missing before the app serves.
-
-### 4.1 The Go API
-
-```go
-package partition // import "github.com/epistemer/models/partition"
-
-const Schema = `...`
-
-func Declare(t table.Name, r Rules) *Table
-func (t *Table) With(s Settings) Set
-func (t *Table) Holding(ctx context.Context, tx pgx.Tx, id int64) (Part, error) // the part an id is of, gone or not
-
 type Rules struct {
-	MayLeave func(ctx context.Context, tx pgx.Tx, s Span) ([]Hold, error)
+	MayLeave func(ctx context.Context, tx pgx.Tx, s Span) ([]Hold, error) // no default: Never and Anytime say it on purpose
 }
-func Never(context.Context, pgx.Tx, Span) ([]Hold, error)
-func Anytime(context.Context, pgx.Tx, Span) ([]Hold, error)
-
 type Span struct{ From, Until time.Time } // UTC midnights
 func (s Span) IDs() (from, until int64)
 type Hold struct {
@@ -193,40 +238,21 @@ type Hold struct {
 	Rows int64
 }
 
-func New(ctx context.Context, pool *pgxpool.Pool, files Store, tables ...Set) (*Partitions, error)
-func (p *Partitions) Work(ctx context.Context) error                    // all that is due; safe to repeat
-func (p *Partitions) Leave(ctx context.Context, part Name) error        // now, by hand: ErrHeld with its holds
-func (p *Partitions) BringBack(ctx context.Context, part Name) error    // to look at a month, or change it
-func (p *Partitions) Verify(ctx context.Context, part Name) error       // reads the file again
-func (p *Partitions) InUse(ctx context.Context, keys []string) ([]string, error) // for the file store
-
-type Store interface { // two small functions over the app's file storage
+type Store interface { // two small functions over the app's file storage, an Option of New
 	Put(ctx context.Context, name string, r io.Reader) (key string, err error)
 	Open(ctx context.Context, key string) (io.ReadCloser, error)
 }
 
-type Settings interface { // cfgx's getters for one table (§6)
-	Size() Size // Week, Month, Quarter
-	Ahead() int
-	CloseAfterDays() int
-	CloseTo() string
-	LeaveAfterDays() int
-	BackForDays() int
-}
+func (p *Partitions) Leave(ctx context.Context, part Name) error                 // now, by hand: ErrHeld with its holds
+func (p *Partitions) BringBack(ctx context.Context, part Name) error             // to look at a month, or change it
+func (p *Partitions) Verify(ctx context.Context, part Name) error                // reads the file again
+func (p *Partitions) InUse(ctx context.Context, keys []string) ([]string, error) // for the file store
+func (t *Table) Holding(ctx context.Context, tx pgx.Tx, id int64) (Part, error)  // the part an id is of, gone or not
 ```
 
-The list for a page is a view, `partition_view`, which models turns into a listing: the
-table, the month, its state, rows and size, what holds it, and its file.
-
-### 4.2 Tests, `partitiontest`
-
-- `Check(t, pool, tables...)` runs on the migrated test database: the table is split
-  as the module can work with, its keys hold, every `partition_while_open` index builds.
-- `RoundTrip(t, pool, Orders)` exports a month of the test's own rows, lets it leave
-  and brings it back, and compares.
-- `AtMost(t, pool, 2, func(tx pgx.Tx) error {...})` fails when the transaction locked
-  more than two partitions. **A query that forgets to name its month is right in every
-  test and slow only after a year.** This is the test that finds it on the first day.
+`partitiontest.RoundTrip(t, pool, Orders)` exports a month of the test's own rows, lets it leave
+and brings it back, and compares. The settings `leave_after_days`, `back_for_days` and `drop_after_days`, and the
+states *gone* and *back*, come with it.
 
 ## 5. The life of a month
 
@@ -234,8 +260,8 @@ table, the month, its state, rows and size, what holds it, and its file.
 |---|---|---|
 | **open** | made ahead; every index | yes |
 | **closed** | frozen by a last vacuum; the while-open indexes dropped; perhaps on another disk | yes: a return in an old month works as before |
-| **gone** | proved in a file, then out of the database | no: the row isn't there, and `Holding` says where it is |
-| **back** | loaded again from its file | yes; it leaves again after `back_for_days` |
+| **gone** (*later*) | proved in a file, then out of the database | no: the row isn't there, and `Holding` says where it is |
+| **back** (*later*) | loaded again from its file | yes; it leaves again after `back_for_days` |
 
 **A closed month still takes a late change.** The first idea was to make it read
 only. Nothing in closing needs that, and forbidding it would hold months open for one
@@ -248,7 +274,7 @@ the table, and every writer waits behind it. Made apart and then attached, it to
 
 - No default partition: with one, attaching waits as before, since the default must
   be locked and searched. A row for which there is no month is an error, so months are
-  made well ahead, at every start and by the job, and `Work` fails loudly while fewer than two
+  made well ahead, at every start and by the job, and `Work` fails loudly (`ErrNotReady`) while fewer than two
   are ready.
 - Where another table's foreign key points at this one, attaching also waits for that
   table's writers. So each step runs under `lock_timeout` (one second) and is tried again.
@@ -266,7 +292,7 @@ another month by the column the table is split by didn't notice. Those that name
 name only a column that follows it, since PostgreSQL locks every month before it reads the checks. So it waits
 for the quiet hours.
 
-**Leaving.** Every step can be cut off and is gone on with by the next run.
+**Leaving** (*later*). Every step can be cut off and is gone on with by the next run.
 
 1. Ask `MayLeave`, and whether rows elsewhere still refer to this month: PostgreSQL
    refuses to detach it then. A table that refers to another leaves first.
@@ -281,7 +307,7 @@ for the quiet hours.
    the next run finishes it.
 6. Keep the detached table for seven days, then drop it.
 
-**Coming back** is 4 and an attach. Unchanged, the month leaves again with the file
+**Coming back** (*later*) is 4 and an attach. Unchanged, the month leaves again with the file
 it has; changed, it gets a new file, and the old one is kept.
 
 **The format** is PostgreSQL's own `copy` text, gzipped. 9 million rows went out in 11 s, and
@@ -326,13 +352,14 @@ A cfgx group for each table, from a nested module `partitionschema`, which names
 | `partitions.orders.ahead` | 3 | how many are ready before their time (2 to 24) |
 | `partitions.orders.close_after_days` | 90 | after its last day; 0 is never |
 | `partitions.orders.close_to` | empty | the tablespace that closed ones move to; empty: they stay |
-| `partitions.orders.leave_after_days` | 0: **never** | not less than closing |
-| `partitions.orders.back_for_days` | 30 | how long one that was brought back stays |
+| `partitions.orders.leave_after_days` | 0: **never** | *later*; not less than closing |
+| `partitions.orders.back_for_days` | 30 | *later*; how long one that was brought back stays |
 | `partitions.quiet_hours` | `02:00-05:00` | when closing, moving and leaving may run |
+| `partitions.quiet_zone` | `UTC` | the time zone of those hours |
 | `partitions.lock_wait` | `1s` | how long a step waits for a lock before it tries again later |
-| `partitions.drop_after_days` | 7 | how long a detached table is kept |
+| `partitions.drop_after_days` | 7 | *later*; how long a detached table is kept |
 
-How often the work runs is the app's job schedule, and where the files go is its file
+How often the work runs is the app's job schedule (every hour, or it could miss the quiet ones), and where the files go is its file
 storage's setting.
 
 **What stays in code,** since no admin could choose it safely: which tables are split and by
@@ -405,7 +432,7 @@ a month, over ten months. Each figure is one run of 25 to 90 seconds after a che
 column at 100 million the last month had just begun, which is its best day; at a month's end it is
 the figure of the line above. The wide trial's writes ran as functions inside the database, in three
 transactions for each order. The life of a month (§5) was gone through once with a script on PostgreSQL: a late change in a closed
-month, leaving, a column added meanwhile, and coming back. The API of §4 was compiled as a stub, and sqlc v1.29.0 reads the SQL and types
+month, leaving, a column added meanwhile, and coming back. sqlc v1.29.0 reads the SQL and types
 the insert.
 
 **Not measured, and worked out:** a disk over a network, where
@@ -440,6 +467,6 @@ documentation says the same of the locks. The exported rows were made up and muc
 And the whole: "Yes, lock it".
 
 **Other packages** need no new public call. jobs runs `Work`, on a runner of its own, since one
-that proves a month would hold up the others. files' `Put` and `Open` are enough, with
+that proves a month would hold up the others. files' `Put` and `Open` are enough, later, with
 `InUse` asked beside the app's own. cfgx's short getters for a group fit
-`Settings`; until they are released an app writes six one-line methods for each table.
+`Settings`; until they are released an app writes four one-line methods for each table.

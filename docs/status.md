@@ -13,8 +13,14 @@ taken for you, what's next, and what's waiting on you.
 - **Found by measuring:** splitting a table doesn't make it faster until it is very
   large, and makes a wide one slower. Splitting a table later takes a quarter of a
   second when its rows are found by a bigint id, so nothing needs splitting early.
-- **Waiting on you:** the five choices of its §11.
-- **Next:** nothing is built until then. A cross-model review of the design.
+- **Locked by you the same day,** choice by choice (§11), with "A generator of its own" for the names of
+  tables: "Yes, lock it".
+- **Built, the first half:** the generator `tables`, and `partition` with `partitiontest` and `partitionschema`:
+  making partitions, closing them, and the test for queries that search them all. `examples/shop` has a table split that
+  way. What the design had missed is in amendment A15: old rows need `MakeSince`, and the quiet hours a time zone.
+- **Found while building:** PostgreSQL locks every partition for a query that names only the column which follows the
+  key, though it reads one. The design said that such a query skips them. `AtMost` counts locks, so it fails there.
+- **Next:** the cross-model review, then the tags (roadmap M13.4). The second half waits for an app that needs it.
 
 ## 2026-12-22: columns that hold several values (A12)
 

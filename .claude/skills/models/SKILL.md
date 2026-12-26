@@ -1,6 +1,6 @@
 ---
 name: models
-description: How to use models (github.com/epistemer/models), neozp's generators for database models that sqlc generates. Use it when adding labels, enum Label()/Value()/MarshalText()/UnmarshalText() methods and option lists (option.SelectOption, option.Static) or view listings (List<Type> with a listing.Source or listing.Query: search, filters, sort, paging, total, and listing.Has for a filter on a view's array column) to an app's sqlc models, building a table or form package on models' interfaces (option.SelectOption, listing.Source, listing.Labeler), writing the sqlc.yaml gen json block (with emit_pointers_for_null_types and overrides such as decimal.Decimal or time.Time, which column sets read through column.Field) or the genx.yaml entries for models (labels, enums, views, pgx with RegisterTypes for pgxpool's AfterConnect, the dir, package and table_prefix parameters), running database migrations and seeds (the nested module models/migrate: migrate.New, Up, To, Force, Status, Seed with Run and Ended for the app's after-commit hooks, ErrDirty, ErrAhead, ErrNotCurrent; migratetest.Pool, RoundTrip, Fixtures; golang-migrate files as sqlc's schema), keeping a count and a sum per subject, name and day or month in the app's transaction (the nested module models/counter: counter.Schema, Get, Add, Lock for a limit check, Key, Subject, Value, Span Day/Month, Period, ParsePeriod, In and Calendar, ErrKey, ErrSpan, ErrPeriod), declaring listing column names, seed names and counter names once as typed Go values instead of repeated strings, writing a report as a :many query whose name ends in Report, which gets a column set <Query>Columns, reading what models generates (keys table.<table>.<T>_<C>, enum.<enum>.<value>, L10n variables, L10n(path), <Type>Columns), or fixing one of its refusals.
+description: How to use models (github.com/epistemer/models), neozp's generators for database models that sqlc generates. Use it when adding labels, enum Label()/Value()/MarshalText()/UnmarshalText() methods and option lists (option.SelectOption, option.Static) or view listings (List<Type> with a listing.Source or listing.Query: search, filters, sort, paging, total, and listing.Has for a filter on a view's array column) to an app's sqlc models, building a table or form package on models' interfaces (option.SelectOption, listing.Source, listing.Labeler), writing the sqlc.yaml gen json block (with emit_pointers_for_null_types and overrides such as decimal.Decimal or time.Time, which column sets read through column.Field) or the genx.yaml entries for models (labels, enums, views, pgx with RegisterTypes for pgxpool's AfterConnect, the dir, package and table_prefix parameters), running database migrations and seeds (the nested module models/migrate: migrate.New, Up, To, Force, Status, Seed with Run and Ended for the app's after-commit hooks, ErrDirty, ErrAhead, ErrNotCurrent; migratetest.Pool, RoundTrip, Fixtures; golang-migrate files as sqlc's schema), keeping a count and a sum per subject, name and day or month in the app's transaction (the nested module models/counter: counter.Schema, Get, Add, Lock for a limit check, Key, Subject, Value, Span Day/Month, Period, ParsePeriod, In and Calendar, ErrKey, ErrSpan, ErrPeriod), splitting a large table by date (the nested module models/partition: partition.Schema, Declare, New, Work, MakeSince, Settings, dated_id, partition_follow, partition_while_open, partition_view, ErrSchema, ErrNotReady; partitiontest.Check and AtMost; partitionschema.Group and Table), the generator tables with models.OrderTable and package table, declaring listing column names, seed names and counter names once as typed Go values instead of repeated strings, writing a report as a :many query whose name ends in Report, which gets a column set <Query>Columns, reading what models generates (keys table.<table>.<T>_<C>, enum.<enum>.<value>, L10n variables, L10n(path), <Type>Columns), or fixing one of its refusals.
 ---
 
 # Using models
@@ -8,11 +8,12 @@ description: How to use models (github.com/epistemer/models), neozp's generators
 Written for **models v0.8.0** (2026-12-23, A10 to A12: reports, a program's
 own rows, arrays), **`migrate/v0.8.1`** (2026-12-14) and **`counter/v0.1.0`**
 (2026-12-14), on genx `v0.2.0`, i18n `v0.2.0`, sqlc `v1.29.0` and, for
-`views` and `pgx`, pgx v5.7.0 or later. Look at the versions in the app's
+`views` and `pgx`, pgx v5.7.0 or later. The generator `tables` and the modules
+`partition` and `partition/partitionschema` (A15) are **not in a tag yet**. Look at the versions in the app's
 go.mod; if one is newer, read the repo's CHANGELOG.md (the nested modules
 are tagged `migrate/vX.Y.Z` and `counter/vX.Y.Z`). The contract is
 [docs/interface.md](https://github.com/epistemer/models/blob/main/docs/interface.md)
-(locked 2026-11-14, amendments A1–A12); when this skill and that file
+(locked 2026-11-14, amendments A1–A12 and A15); when this skill and that file
 disagree, the file wins. The why is ADR 0001, ADR 0005 for views, ADR 0006
 for the UI interfaces, ADR 0007 for column sets, ADR 0008 for reading any
 field type, ADR 0009 for migrations and seeds, ADR 0010 for counters and
@@ -30,11 +31,11 @@ Release tags this skill is written for: `v0.7.0`, `v0.8.0`, `counter/v0.1.0`, `m
   enum type, a paged, searchable listing method for every relation whose
   name ends in `_view`, and a column set for each of those and for every
   report (a `:many` query whose name ends in `Report`, A10).
-- models is four **trivial generators** (genx), with no program, plus three
+- models is five **trivial generators** (genx), with no program, plus four
   small runtime packages: `listing`, which the listing methods use,
-  `option` and `column`. Two nested modules with their own tags sit beside
-  them: `migrate` (migrations and seeds) and `counter` (counts and sums
-  per period). The root module imports neither.
+  `option`, `column` and `table`. Nested modules with their own tags sit beside
+  them: `migrate` (migrations and seeds), `counter` (counts and sums
+  per period) and `partition` (large tables split by date). The root module imports neither.
 - **Names are Go identifiers, not strings.** neozp's point is that a wrong
   name fails the build, not a code review. Use what models generates: the
   `L10n…` variables, sqlc's enum constants (`models.OrderStatusPaid`, never
@@ -69,6 +70,10 @@ Release tags this skill is written for: `v0.7.0`, `v0.8.0`, `counter/v0.1.0`, `m
   and registers them, which pgx needs to encode or scan `[]OrderStatus`.
   Wire it as `cfg.AfterConnect = models.RegisterTypes` on the
   `pgxpool.Config`; no hand-written `LoadTypes`. Only when an enum exists.
+- `tables` (A15) writes `<dir>/zz_<package>_tables.go`: a `table.Name` for every
+  table and view, named as sqlc's type and `Table` (`orders` is `models.OrderTable`,
+  `app_order` is `models.AppOrderTable`). For packages that work on whole tables, such
+  as `partition`: never write a table's name as a string for them.
 - `views` writes `<dir>/zz_<package>_views.go`: a listing method on sqlc's
   `Queries` for every table or view whose SQL name ends in `_view`, an
   interface `Listings` of them all, and a `<Type>Columns` set per view
@@ -534,6 +539,62 @@ err = counter.Add(ctx, tx, k, 1, amount) // count and amount may be negative
 - Not in v0.1.0: weeks and rolling windows; an API that adds to several
   counters at once (add in `Lock`'s order instead).
 
+## Large tables, split by date (`partition`, A15, not in a tag yet)
+
+A nested module, `github.com/epistemer/models/partition`, on pgx v5.9.2. It makes the
+partitions of a table ahead of time and closes old ones. **Don't split a table for speed:** one plain table took
+13,400 inserts a second at 100 million rows, and a wide one got 30% slower when split. Split what never
+stops growing, for its backups, its disk and its upkeep: at some 100 GB, or early when nothing refers to its rows (a
+log). Splitting later is one short transaction
+([docs/partition.md](https://github.com/epistemer/models/blob/main/docs/partition.md) §8).
+
+```sql
+-- 1. partition.Schema, copied into a migration (SchemaDown into its .down). 2. The table:
+create sequence orders_seq;
+create table orders (
+    id bigint primary key,                 -- from dated_id, when other tables refer to it
+    placed_at timestamptz not null, state order_state not null
+) partition by range (id);                 -- or by its own date or timestamptz column, when none does
+create index on orders (placed_at);        -- every partition gets it, for good
+select partition_follow('orders', 'placed_at');                          -- always of the key's day: a check on each partition
+select partition_while_open('orders', 'waiting', '(state, placed_at)');  -- an index that closed ones don't keep
+-- down: select partition_forget('orders'); drop table orders;
+```
+
+```sql
+-- name: OrderInsert :one
+insert into orders (id, placed_at, state) values (dated_id(@placed_at, 'orders_seq'), @placed_at, @state) returning id;
+```
+
+```go
+var Orders = partition.Declare(models.OrderTable) // the generator `tables`
+
+// Settings come from cfgx: partitionschema.Group(partitionschema.Table("orders")) in the schema.
+type ordersPartitions struct{ s settings.PartitionsOrders }
+func (o ordersPartitions) Size() partition.Size { return o.s.PartitionsOrdersSize() }
+func (o ordersPartitions) Ahead() int           { return o.s.PartitionsOrdersAhead() }
+func (o ordersPartitions) CloseAfterDays() int  { return o.s.PartitionsOrdersCloseAfterDays() }
+func (o ordersPartitions) CloseTo() string      { return o.s.PartitionsOrdersCloseTo() }
+
+parts, err := partition.New(ctx, pool, cfg, Orders.With(ordersPartitions{cfg})) // after the migrations, before serving
+err = parts.Work(ctx) // from a job, every hour: closing runs in quiet_hours alone
+```
+
+- **Never write a partition in a migration**, and no default one: `New` and `Work` make them.
+- **Give `New` every table** a migration calls `partition_follow` or `partition_while_open` for, or it returns `ErrSchema`.
+- **Every query names the key's days**, or the id: `where id = $1`, `where id >= dated_id_floor(@since)`. One that names
+  only `placed_at` reads one partition and locks them all. Test each with
+  `partitiontest.AtMost(t, pool, 1, func(tx pgx.Tx) error { ... })`, and each table with `partitiontest.Check(t, pool, Orders)`,
+  on `migratetest.Pool`.
+- **A row that finds no partition is refused** (23514). Before old rows are loaded: `parts.MakeSince(ctx, Orders, day)`. In
+  tests that live on another day: `partition.WithClock`.
+- **A key that others make** (an idempotency key) is unique only within a partition: keep it in a small table of its own.
+- `ErrNotReady` from `Work` means fewer than two partitions are ready: tell somebody. A lock that wasn't given is no error.
+- A page lists `ListPartitionView`. Set `max_locks_per_transaction = 1024` in PostgreSQL.
+- A function or trigger that runs for each row: `set plan_cache_mode = force_custom_plan` on it, or its kept plan locks every
+  partition. Not for the whole database: it cost 22% of the speed.
+- Partitions can't leave the database yet; nothing in the API does that.
+
 ## Refusals (the run stops, message starts `models:`)
 
 A bad `dir` (also genx's path rules: `[A-Za-z0-9._-]`, no leading or
@@ -561,7 +622,8 @@ beside the query `RevenueReport`); an outer join or `coalesce` over exactly a
 table's columns, where only sqlc's options decide the row's type. `enums` only (v0.5.0): a query whose constant hides
 `fmt`, `i18n`, `option`, `string`, `error`, `nil` or `byte`. `pgx` only: an
 enum typed `RegisterTypes`; a query whose constant hides `context`, `pgx`,
-`string`, `error` or `nil`. Fix the schema (rename the column, drop the prefix clash); a
+`string`, `error` or `nil`. `tables` only (A15): two tables with one name in the
+singular, a `<Type>Table` that is taken, or a query named `Table`. Fix the schema (rename the column, drop the prefix clash); a
 key is never written that means two things.
 
 ## Limits (not seen, so not followed)

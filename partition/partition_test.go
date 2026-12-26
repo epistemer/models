@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -502,6 +503,9 @@ func TestAWriterOfAReferringTable(t *testing.T) {
 	work(t, p)
 }
 
+// scanned is a partition in a line of explain, not an index of it.
+var scanned = regexp.MustCompile(` on (notes_before|notes_\d{4}_\d\d_\d\d)( |$)`)
+
 // TestAdopting: a table that was split late has its old rows in one large
 // partition, which the module takes as its own, with the check it lacks.
 func TestAdopting(t *testing.T) {
@@ -523,13 +527,14 @@ func TestAdopting(t *testing.T) {
 	got := texts(t, pool, `select concat_ws(' ', name, from_day, until_day) from partition_view order by until_day`)
 	want(t, got, "notes_before 10/01/2026", "notes_2026_01_10 10/01/2026 01/02/2026", "notes_2026_02_01 01/02/2026 01/03/2026", "notes_2026_03_01 01/03/2026 01/04/2026")
 	// How many partitions a query of the column that follows reads.
-	reads := func() (n int) {
+	reads := func() int {
+		read := map[string]bool{}
 		for _, line := range texts(t, pool, `explain select from notes where at >= '2026-02-05 00:00+00'`) {
-			if strings.Contains(line, " on notes_") {
-				n++
+			if m := scanned.FindStringSubmatch(line); m != nil {
+				read[m[1]] = true
 			}
 		}
-		return n
+		return len(read)
 	}
 	if n := reads(); n != 3 {
 		t.Errorf("before its check is there, %d partitions are read, want 3", n)

@@ -540,7 +540,7 @@ defs: |
   # package it imports.
   def tables_names: ["table"];
 
-  # table_names($m): what the tables file declares (§4.4), with the checks of
+  # table_names($m): what the tables file declares (§4.11), with the checks of
   # §6 that are tables' own: each relation's name, and its variable, which is
   # sqlc's type for the relation and "Table". The input is the request;
   # $m is model($p).

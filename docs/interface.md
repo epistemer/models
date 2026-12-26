@@ -1,7 +1,7 @@
 # models — Developer Interface (v1, locked)
 
 > Status: **locked by epistemer on 2026-11-14** (roadmap M1.5). Any change
-> needs an amendment, recorded in §11 (A1–A12). This document covers what
+> needs an amendment, recorded in §11 (A1–A12, A15). This document covers what
 > an app writes and what it gets back; why it is so is in
 > [ADR 0001](adr/0001-models-on-sqlc.md), [ADR 0002](adr/0002-spike-s1-labels.md)
 > and, for `views`, [ADR 0005](adr/0005-view-listings.md),
@@ -13,18 +13,19 @@
 
 | # | Decision | Choice |
 |---|----------|--------|
-| D1 | What it is | Four trivial generators (genx) over sqlc's codegen request, and three runtime packages: `listing`, for the code `views` generates (A2), `option` (A3) and `column` (A4). No program |
+| D1 | What it is | Five trivial generators (genx) over sqlc's codegen request, and four runtime packages: `listing`, for the code `views` generates (A2), `option` (A3), `column` (A4) and `table` (A15). No program |
 | D2 | App's choices | genx parameters (genx amendment A4): `dir`, `package`, `table_prefix` (§3) |
-| D3 | Generators | `labels` writes a `labels/v1` file; `enums` writes `Label()`, `Value()` and `All<Type>Options()` for every enum type (A3); `views` writes a `List<Type>` method and a column set for every relation whose name ends in `_view` (§4), and a column set for every `:many` query whose name ends in `Report` (A10); `pgx` writes `RegisterTypes` (A5) |
+| D3 | Generators | `labels` writes a `labels/v1` file; `enums` writes `Label()`, `Value()` and `All<Type>Options()` for every enum type (A3); `views` writes a `List<Type>` method and a column set for every relation whose name ends in `_view` (§4), and a column set for every `:many` query whose name ends in `Report` (A10); `pgx` writes `RegisterTypes` (A5); `tables` writes the name of every table (A15) |
 | D4 | Keys | `enum.<enum>.<value>`, `table.<table>`, `table.<table>.<T>_<C>` (§5.2); a report has a table's, under its query's name in snake case (A10) |
 | D5 | Paths | The names in SQL: `enum.<enum>.<value>`, `table.<table>`, `table.<table>.<column>` (§5.2) |
 | D6 | Variables | `L10n<Const>` for an enum value (`<Const>` is sqlc's constant), `L10n<T>` and `L10n<T>_<C>` for tables and columns (§5.2) |
 | D7 | English text | The SQL comment, else the name made readable; an enum value made readable (A5, §5.3) |
 | D8 | Scope | The request's default schema, one request per app, sqlc's default naming options (§7) |
 | D9 | Versions | genx `v0.2.0` or later, i18n `v0.2.0` or later, sqlc requests of `v1.29.0`'s shape (`sqlc.request/v1`) |
-| D10 | Module path | `github.com/epistemer/models`, package `models`, with only the metafile, its templates and a `doc.go`; packages `listing` (§4.4), `option` (§4.5) and `column` (§4.6) |
+| D10 | Module path | `github.com/epistemer/models`, package `models`, with only the metafile, its templates and a `doc.go`; packages `listing` (§4.4), `option` (§4.5), `column` (§4.6) and `table` (§4.11) |
 | D11 | Migrations and seeds | The nested module `github.com/epistemer/models/migrate` runs an app's golang-migrate files and its seeds, and `migrate/migratetest` tests them (A7, §4.8, §4.9) |
 | D12 | Counters | The nested module `github.com/epistemer/models/counter` keeps a count and a sum per subject and period in the app's transaction (A9, §4.10) |
+| D13 | Partitions | The nested module `github.com/epistemer/models/partition` splits large tables by date; `partition/partitiontest` tests them, and the nested module `partition/partitionschema` declares their settings for cfgx (A15, §4.12 to §4.14) |
 
 ## 1. Principles
 
@@ -168,17 +169,18 @@ Declared in models' metafile and set on its `use` entry (genx A4).
 | `enums` | the one `sqlc.request/v1` file | `<dir>/zz_<package>_enums.go` |
 | `views` | the one `sqlc.request/v1` file | `<dir>/zz_<package>_views.go` |
 | `pgx` | the one `sqlc.request/v1` file | `<dir>/zz_<package>_pgx.go` (A5) |
+| `tables` | the one `sqlc.request/v1` file | `<dir>/zz_<package>_tables.go` (A15) |
 
 With no request, neither writes anything. When the default schema gives no
 label at all (no table or view, no enum value and no report), `labels` writes
 nothing; with no enum type, `enums` and `pgx` write nothing; with no relation whose name
-ends in `_view` and no report (§4.3), `views` writes nothing. Nothing empty is ever
+ends in `_view` and no report (§4.3), `views` writes nothing; with no table or view, `tables` writes nothing. Nothing empty is ever
 written, because i18n would turn an empty labels file into Go with an
 unused import. An enum with no values still gets its `Label()`, which
 always returns nil.
 
-All four make every check of §6 that isn't marked as one generator's own
-(`enums`', `views`' or `pgx`'), so `enums`, `views` or `pgx` run without
+All five make every check of §6 that isn't marked as one generator's own
+(`enums`', `views`', `pgx`' or `tables`'), so each of them run without
 `labels` refuses what `labels` would.
 
 i18n's `labels` then writes `<dir>/zz_<package>_i18n.go`, which declares
@@ -970,6 +972,127 @@ var (
 
 `counter` has no text a person sees, so it writes no labels.
 
+### 4.11 The tables file and package table (A15)
+
+`tables` writes one variable for every table and view of the default schema:
+
+```go
+var (
+	// ...
+	ShopOrderTable = table.Of("shop_order")
+)
+```
+
+- The variable is sqlc's Go type for the relation and `Table`: `orders` gives `OrderTable`.
+  Like sqlc's types it keeps `table_prefix`.
+- Its value is the name as the schema has it. A renamed table breaks the build of whoever
+  uses the variable.
+- sqlc's request doesn't tell a view from a table, so views get one too.
+- The order is the request's.
+
+```go
+package table // import "github.com/epistemer/models/table"
+
+type Name struct{ /* ... */ }  // comparable; the zero Name names none
+func Of(sql string) Name       // for generated code
+func (n Name) String() string  // the name in SQL, unquoted
+```
+
+### 4.12 Package partition (A15)
+
+`github.com/epistemer/models/partition` is a nested module of its own, on pgx v5.9.2 and
+PostgreSQL 14 or later, tested on 16 and 18. It splits a large table by date: it makes the partitions ahead of
+time and closes old ones. When that is worth it, and why it is so, is [partition.md](partition.md).
+
+**In the migration:** `Schema`, copied once, then for each table
+
+```sql
+create table orders (...) partition by range (id);                            -- one column: a date, a timestamptz, or a dated id
+select partition_follow('orders', 'placed_at');                               -- this column falls on the key's day
+select partition_while_open('orders', 'waiting', '(state, placed_at)');       -- an index of open partitions alone
+```
+
+| Function in SQL | Does |
+|---|---|
+| `dated_id(at timestamptz, seq regclass) bigint` | an id: the UTC day of `at` above 37 bits of the sequence |
+| `dated_id_floor(day date) bigint`, `dated_id_day(id bigint) date` | a day's first id, and an id's day |
+| `partition_follow(table, column)` | declares a date or timestamptz column that is always of the key's day; each partition gets a check of it |
+| `partition_while_open(table, name, definition)` | declares an index that a partition loses when it closes, and makes it on the open ones there are |
+| `partition_index_drop(table, name)` | takes that back |
+| `partition_forget(table)` | forgets a table's declarations, before a down migration drops it |
+
+`partition_view` lists the partitions, for `ListPartitionView`: `name`, `parent`, `from_day` (null: from the beginning), `until_day`,
+`state` (`open`, `closed`), `closed_at`, `row_count` (PostgreSQL's estimate), `size_bytes`, `tablespace`.
+
+```go
+const Schema, SchemaDown string
+
+func Declare(t table.Name) *Table               // panics on the zero Name
+func (t *Table) Name() table.Name
+func (t *Table) With(s Settings) Set            // an Option of New; nil: the defaults
+
+func New(ctx context.Context, pool *pgxpool.Pool, cfg Config, opts ...Option) (*Partitions, error) // cfg may be nil
+func (p *Partitions) Work(ctx context.Context) error
+func (p *Partitions) MakeSince(ctx context.Context, t *Table, day time.Time) error
+
+type Option interface{ /* ... */ }              // a Set, WithClock, WithLogger
+func WithClock(c Clock) Option                  // default: the computer's
+func WithLogger(l *slog.Logger) Option          // default: slog.Default()
+type Clock interface{ Now() time.Time }
+
+type Size string // Week, Month, Quarter
+type Settings interface { Size() Size; Ahead() int; CloseAfterDays() int; CloseTo() string }
+type Config interface { PartitionsQuietHours() string; PartitionsQuietZone() *time.Location; PartitionsLockWait() time.Duration }
+func ValidQuietHours(s string) error
+const ( DefaultSize = Month; DefaultAhead = 3; DefaultCloseAfterDays = 90; DefaultQuietHours = "02:00-05:00"; DefaultLockWait = time.Second )
+
+var ErrSchema, ErrNotReady error
+```
+
+- **`New`** checks each table against the database and makes what is missing. It fails with `ErrSchema`, which says what
+  differs (a table that isn't split by one such column, that has a default partition, or that a migration declares and
+  `New` isn't given), and with `ErrNotReady` when today has no partition and none can be made.
+- **`Work`** makes the partitions of the days ahead at any hour, and closes and moves old ones in the quiet hours. An app
+  calls it from a job **every hour**. It is safe twice at once and may be cut off anywhere.
+- **It gives way.** No step waits longer than `lock_wait` for a lock, or holds one while it waits for another's. What
+  gave way is tried again by the next call, and is an error, `ErrNotReady`, only while fewer than two partitions are ready
+  after today's.
+- **Partitions touch end to end.** The next one begins where the last one ends and goes to the next boundary of `size`
+  as it is then. Names are `<table>_<first day>`, such as `orders_2026_03_01`.
+- **Bounds are midnights in UTC,** whatever the quiet hours' zone is.
+- **Closing** drops the indexes of `partition_while_open`, runs `vacuum (freeze, analyze)`, and moves the partition and its
+  indexes to `close_to` if that is set. A closed partition takes every change.
+- **Partitions that others made** are taken as they are, such as the old table of one that was split late. They get
+  their checks in the quiet hours.
+- **It needs** the tables' owner's rights, and sessions of its own: no pooler that shares one between
+  transactions. PostgreSQL locks every partition of a table for a query that doesn't name the key's days, and on the sixth run of
+  one that does: set `max_locks_per_transaction` to 1024. `New` logs a warning when the room is too small.
+- Partitions don't leave the database yet. No name of the API stands for that before it is built.
+
+### 4.13 Package partitiontest (A15)
+
+```go
+func Check(t testing.TB, pool *pgxpool.Pool, tables ...*partition.Table) // the test's own, migrated database
+func AtMost(t testing.TB, pool *pgxpool.Pool, n int, fn func(tx pgx.Tx) error)
+```
+
+- `Check` makes a table's partitions, closes one and opens the next, as months go by.
+- `AtMost` runs `fn` in a transaction that it rolls back, and fails when that locked more than `n` partitions of one
+  table, when it touched no split table, or when a table has `n+1` partitions or fewer, since the test would then prove
+  nothing. It judges what the queries say, not the plan PostgreSQL may keep of them.
+
+### 4.14 Package partitionschema (A15)
+
+A nested module, so that `partition` never imports cfgx.
+
+```go
+func Group(tables ...*dsl.GroupDef) *dsl.GroupDef // the group partitions: quiet_hours, quiet_zone, lock_wait
+func Table(name string) *dsl.GroupDef             // one table's: size, ahead, close_after_days, close_to
+```
+
+Every key is Mutable, so the app needs a cfgx store. The generated settings satisfy `partition.Config`, and give each
+table's four getters, `Partitions<Name>Size()` and so on, for a `partition.Settings` of four lines.
+
 ## 5. Labels
 
 ### 5.1 Naming functions
@@ -1104,6 +1227,15 @@ Made by `pgx` only (A5), and only when the default schema has an enum:
 |------|-----------------|
 | An enum whose Go type is `RegisterTypes` | `models: enum "register_types" gives sqlc the Go name "RegisterTypes", which pgx declares` |
 | A query whose sqlc constant hides a name the pgx file uses: `context`, `pgx`, `string`, `error` or `nil` | `models: query "Pgx" gives sqlc the constant "pgx", which hides a name the pgx file uses` |
+
+Made by `tables` only (A15), and only when the default schema has a table or a view:
+
+| Case | Example message |
+|------|-----------------|
+| A table or view whose name has a character outside printable ASCII, or whose `structName` is empty | `models: table "caf\u00e9": sqlc's Go name for it can't be derived` |
+| A variable `<Type>Table` that is already the Go name of a query or its constant, a relation, or an enum, its `Null` type or one of its constants | `models: table "note": its name's variable "NoteTable" is already a query's, a relation's or an enum's Go name` |
+| Two tables with one variable: sqlc makes names singular | `models: tables "note" and "notes" both give the variable "NoteTable"` |
+| A query whose sqlc constant hides `table` | `models: query "Table" gives sqlc the constant "table", which hides a name the tables file uses` |
 
 Made by every generator, like the shared cases above it (A3):
 
@@ -1702,3 +1834,26 @@ listing.Filter{Column: c.Statuses.Name, Op: listing.Has, Value: models.OrderStat
 **What it changes for an app.** Generated sets gain a field for each such
 array. `column.Value` holds a slice, so Go no longer compares two with `==`:
 compare the field of their kind, or use `reflect.DeepEqual` in a test.
+
+### A15. Names of tables, and partitions (2026-12-26, for v0.9.0 and partition/v0.1.0)
+
+> **Locked by epistemer on 2026-12-26** ("Yes, lock it"), choice by choice
+> ([partition.md §11](partition.md#11-decided-by-epistemer-2026-12-26)). §4.11 to §4.14 state it. A13 and A14 are other
+> amendments, in pull requests of their own.
+
+Additive. An app that doesn't name `tables` in its genx.yaml gets the same bytes
+as before, and the root module requires nothing new.
+
+- **`tables`**, a fifth generator, and the package `table`: "A generator of its own", and not a part of `views`.
+- **`partition`, `partitiontest` and `partitionschema`:** the first half of the design, making and closing partitions.
+
+Decided while building it, by Claude as owner; each can be overturned:
+
+- **The variable is sqlc's type and `Table`,** as `<Type>Columns` is, and not the label's name, which loses
+  `table_prefix`.
+- **`Declare` takes the table alone.** The rule of when a partition may leave (`MayLeave`) comes with leaving. The
+  upgrade then doesn't compile until an app has said it for each table, which is meant.
+- **Added to the design:** `MakeSince`, `WithClock`, `WithLogger`, `SchemaDown`, the setting `quiet_zone`, and
+  `partition_index_drop` and `partition_forget` in SQL.
+- **`AtMost` counts locks,** so a query that names only a column of `partition_follow` fails it: PostgreSQL reads one
+  partition for it and locks them all.
