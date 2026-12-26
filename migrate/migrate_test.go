@@ -237,6 +237,7 @@ func TestCancelStopsAfterTheMigrationInProgress(t *testing.T) {
 	if s := status(t, m); s.Version != 1 || s.Dirty {
 		t.Errorf("after the stop: %+v, want version 1, clean", s)
 	}
+	wantHistory(t, m, "1 first up")
 	// The Migrator still works after a stop.
 	if err := m.Up(t.Context()); err != nil || !status(t, m).Current() {
 		t.Errorf("Up after a stop: %v, %+v", err, status(t, m))

@@ -150,7 +150,7 @@ SELECT 'table ' || c.oid::regclass::text FROM pg_class c
   JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'
     AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
-    AND c.relname NOT IN ('schema_migrations', 'schema_migrations_run', 'schema_seeds')
+    AND c.relname NOT IN ('schema_migrations', 'schema_migrations_run', 'schema_migrations_run_id_seq', 'schema_seeds')
     AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e')
 UNION ALL
 SELECT 'type ' || t.oid::regtype::text FROM pg_type t
