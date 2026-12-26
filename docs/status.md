@@ -3,6 +3,18 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-26: saga, a design for work outside the database
+
+- **Asked by you:** whether operations outside the database can say what to do
+  when they fail, in models.
+- **Landed:** [saga.md](saga.md), a design and no code: a nested module
+  `models/saga` for a call that must not be repeated, and for one that may be,
+  a job (`jobs.WhenFailed`, `messages.Deliver`: one addition to each).
+- **Locked by you the same day,** with the three choices of its §9: the home, one
+  operation at a time, and the two additions.
+- **Next:** the two additions, in their own repositories. The module itself
+  comes later, after a spike with two overlapping processes.
+
 ## 2026-12-22: columns that hold several values (A12)
 
 - **Landed:** `column.Many`, `Column.Elem`, `Value.Many` and `column.Each`;
