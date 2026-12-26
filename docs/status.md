@@ -3,6 +3,19 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-26: partition, a design for big tables and old months
+
+- **Asked by you:** efficient partitioning and archiving, how much of it can be
+  admin settings, and which package should do it.
+- **Landed:** [partition.md](partition.md), a design and no code: a nested module
+  `models/partition` for a table that is split by date, with a group of settings
+  for each table, and an old month that leaves only once its file was read back.
+- **Found by measuring:** splitting a table doesn't make it faster until it is very
+  large, and makes a wide one slower. Splitting a table later takes a quarter of a
+  second when its rows are found by a bigint id, so nothing needs splitting early.
+- **Waiting on you:** the five choices of its §11.
+- **Next:** nothing is built until then. A cross-model review of the design.
+
 ## 2026-12-22: columns that hold several values (A12)
 
 - **Landed:** `column.Many`, `Column.Elem`, `Value.Many` and `column.Each`;
