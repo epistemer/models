@@ -1055,8 +1055,9 @@ var ErrSchema, ErrNotReady error
   `New` isn't given), and with `ErrNotReady` when today has no partition and none can be made.
 - **`Work`** makes the partitions of the days ahead at any hour, and closes and moves old ones in the quiet hours. An app
   calls it from a job **every hour**. It is safe twice at once and may be cut off anywhere.
-- **It gives way.** No step waits longer than `lock_wait` for a lock, or longer than 100 ms while it holds others, such as
-  those of the tables that foreign keys go to and come from. Nobody else's transaction is ended for it. What
+- **It gives way.** PostgreSQL lets nobody past who waits for a lock, so no step waits longer than 100 ms for one that
+  others would queue behind, or for all those of the tables that foreign keys go to and come from. It tries five times,
+  `lock_wait` apart. Nobody else's transaction is ended for it. What
   gave way is tried again by the next call, and is an error, `ErrNotReady`, only while fewer than two partitions are ready
   after today's.
 - **Partitions touch end to end.** The next one begins where the last one ends and goes to the next boundary of `size`

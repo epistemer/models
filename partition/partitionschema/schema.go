@@ -27,7 +27,7 @@ func Group(tables ...*dsl.GroupDef) *dsl.GroupDef {
 		dsl.String("quiet_hours", "When old partitions are closed and moved, such as 02:00-05:00; two equal times are the whole day").
 			Default(partition.DefaultQuietHours).Validate(partition.ValidQuietHours).Mutable(),
 		dsl.Location("quiet_zone", "Time zone of the quiet hours").Default("UTC").Mutable(),
-		dsl.Duration("lock_wait", "How long a step waits for a lock before it gives way and is tried again; who writes that table meanwhile waits too").
+		dsl.Duration("lock_wait", "How long a step that finds a table busy waits before it tries again").
 			Default(partition.DefaultLockWait).Range(10*time.Millisecond, 30*time.Second).Mutable(),
 	}
 	for _, t := range tables {

@@ -29,7 +29,7 @@ type Settings interface {
 type Config interface {
 	PartitionsQuietHours() string        // "02:00-05:00": when partitions are closed and moved
 	PartitionsQuietZone() *time.Location // the time zone of the quiet hours
-	PartitionsLockWait() time.Duration   // how long a step waits for a lock before it gives way
+	PartitionsLockWait() time.Duration   // how long a step that finds a table busy pauses before it tries again
 }
 
 type defaults struct{}

@@ -592,7 +592,7 @@ err = parts.Work(ctx) // from a job, every hour: closing runs in quiet_hours alo
   tests that live on another day: `partition.WithClock`.
 - **A key that others make** (an idempotency key) is unique only within a partition: keep it in a small table of its own.
 - `ErrNotReady` from `Work` means fewer than two partitions are ready: tell somebody. A lock that wasn't given is no error.
-  Making a partition locks the tables that its foreign keys go to and come from, for 100 ms at most while it waits.
+  Nobody waits longer than about 100 ms for the module; `lock_wait` is its pause between two tries, not a lock's wait.
 - A page lists `ListPartitionView`. Set `max_locks_per_transaction = 1024` in PostgreSQL.
 - A function or trigger that runs for each row: `set plan_cache_mode = force_custom_plan` on it, or its kept plan locks every
   partition. Not for the whole database: it cost 22% of the speed.

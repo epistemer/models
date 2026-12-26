@@ -22,7 +22,8 @@ taken for you, what's next, and what's waiting on you.
   key, though it reads one. The design said that such a query skips them. `AtMost` counts locks, so it fails there.
 - **Fixed the same day,** found by trying it on a large set of tables: a trigger that forbids `truncate` wasn't on new
   partitions; `AtMost` missed what runs at commit; making a partition could hold up, and even end, transactions that
-  write the tables its foreign keys point at; `MakeSince` left gaps between partitions. The tests had known foreign keys in
+  write the tables its foreign keys point at; everybody who writes queued behind a step that waited for one long
+  transaction; `MakeSince` left gaps between partitions. The tests had known foreign keys in
   one direction alone, and triggers not at all.
 - **Next:** the cross-model review, then the tags (roadmap M13.4). The second half waits for an app that needs it.
 

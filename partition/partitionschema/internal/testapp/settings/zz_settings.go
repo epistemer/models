@@ -79,13 +79,13 @@ var keys = [...]engine.Key[values]{
 	},
 	{
 		Path: "partitions.lock_wait", Env: "TOY_PARTITIONS_LOCK_WAIT", Flag: "partitions-lock-wait",
-		Type: "duration", Desc: "How long a step waits for a lock before it gives way and is tried again; who writes that table meanwhile waits too", Mutable: true, DefaultText: "1s",
+		Type: "duration", Desc: "How long a step that finds a table busy waits before it tries again", Mutable: true, DefaultText: "1s",
 		Set:    func(v *values, raw string) error { return engine.ParseDuration(raw, &v.PartitionsLockWait) },
 		IsSet:  func(v *values) bool { return v.PartitionsLockWait != 0 },
 		Show:   func(v *values) any { return v.PartitionsLockWait.String() },
 		Format: func(v *values) (string, error) { return engine.FormatDuration(v.PartitionsLockWait), nil },
 		Kind:   "duration",
-		Schema: `{"anyOf":[{"pattern":"^([-+]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|ms|s|m|h))+$|^0$","type":"string"},{"const":0}],"default":"1s","description":"How long a step waits for a lock before it gives way and is tried again; who writes that table meanwhile waits too"}`,
+		Schema: `{"anyOf":[{"pattern":"^([-+]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|ms|s|m|h))+$|^0$","type":"string"},{"const":0}],"default":"1s","description":"How long a step that finds a table busy waits before it tries again"}`,
 		Check: func(v *values) error {
 			if err := engine.AtLeast(v.PartitionsLockWait, 10*time.Millisecond, "10ms"); err != nil {
 				return err
@@ -289,7 +289,7 @@ func (g *partitionsGroup) PartitionsQuietZone() *time.Location {
 	return g.r.cur.Load().PartitionsQuietZone
 }
 
-// PartitionsLockWait returns partitions.lock_wait: How long a step waits for a lock before it gives way and is tried again; who writes that table meanwhile waits too
+// PartitionsLockWait returns partitions.lock_wait: How long a step that finds a table busy waits before it tries again
 func (g *partitionsGroup) PartitionsLockWait() time.Duration {
 	return g.r.cur.Load().PartitionsLockWait
 }
@@ -397,7 +397,7 @@ func (u *Update) SetPartitionsQuietZone(v *time.Location) {
 // ResetPartitionsQuietZone removes partitions.quiet_zone's stored value.
 func (u *Update) ResetPartitionsQuietZone() { u.e.Reset(2) }
 
-// SetPartitionsLockWait sets partitions.lock_wait: How long a step waits for a lock before it gives way and is tried again; who writes that table meanwhile waits too
+// SetPartitionsLockWait sets partitions.lock_wait: How long a step that finds a table busy waits before it tries again
 func (u *Update) SetPartitionsLockWait(v time.Duration) {
 	u.e.Set(3, func(c *values) { c.PartitionsLockWait = v })
 }

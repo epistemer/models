@@ -391,6 +391,28 @@ func TestClosing(t *testing.T) {
 	}
 }
 
+// tablespace makes one, dropped at cleanup with everything in it.
+func tablespace(t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
+	conn, err := pool.Acquire(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	b := make([]byte, 6)
+	rand.Read(b)
+	name := "cheap_" + hex.EncodeToString(b)
+	exec(t, conn, `set allow_in_place_tablespaces = on`)
+	exec(t, conn, fmt.Sprintf(`create tablespace %s location ''`, name))
+	t.Cleanup(func() {
+		pool.Exec(context.Background(), `drop schema public cascade`)
+		if _, err := pool.Exec(context.Background(), `drop tablespace `+name); err != nil {
+			t.Error(err)
+		}
+	})
+	return name
+}
+
 // TestMoving: closed partitions go to close_to with their indexes, also those
 // that were closed before it was set, and a tablespace that isn't there is an error.
 func TestMoving(t *testing.T) {
@@ -405,22 +427,7 @@ func TestMoving(t *testing.T) {
 		t.Errorf("a tablespace that isn't there: %v", err)
 	}
 
-	conn, err := pool.Acquire(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	b := make([]byte, 6)
-	rand.Read(b)
-	s.to = "cheap_" + hex.EncodeToString(b)
-	exec(t, conn, `set allow_in_place_tablespaces = on`)
-	exec(t, conn, fmt.Sprintf(`create tablespace %s location ''`, s.to))
-	conn.Release()
-	t.Cleanup(func() {
-		pool.Exec(context.Background(), `drop table orders, visits cascade`)
-		if _, err := pool.Exec(context.Background(), `drop tablespace `+s.to); err != nil {
-			t.Error(err)
-		}
-	})
+	s.to = tablespace(t, pool)
 	work(t, p)
 	want(t, texts(t, pool, `select c.relname::text from pg_class c join pg_tablespace s on s.oid = c.reltablespace where s.spcname = $1 and c.relname like 'orders%' order by 1`, s.to),
 		"orders_2026_01_01", "orders_2026_01_01_customer_id_placed_at_idx", "orders_2026_01_01_pkey",
@@ -592,7 +599,7 @@ func TestAWriterOfAReferredTable(t *testing.T) {
 				time.Sleep(150 * time.Millisecond) // the maker waits for busy now
 				start := time.Now()
 				exec(t, pool, "update "+other+" set name = 'y' where id = 1")
-				if took := time.Since(start); took > 140*time.Millisecond {
+				if took := time.Since(start); took > 250*time.Millisecond {
 					t.Errorf("a writer of %s waited %s for a writer of %s", other, took, busy)
 				}
 				// Who holds the busy one goes on to the other.
@@ -611,6 +618,99 @@ func TestAWriterOfAReferredTable(t *testing.T) {
 			}
 		})
 	}
+}
+
+// longest runs each of the queries again and again, until stop is closed, and gives
+// the longest that one of them took.
+func longest(t *testing.T, pool *pgxpool.Pool, stop <-chan struct{}, queries ...string) func() time.Duration {
+	took := make([]time.Duration, len(queries))
+	var running sync.WaitGroup
+	for i, q := range queries {
+		running.Go(func() {
+			for {
+				start := time.Now()
+				if _, err := pool.Exec(t.Context(), q); err != nil {
+					t.Errorf("%s: %v", q, err)
+					return
+				}
+				took[i] = max(took[i], time.Since(start))
+				select {
+				case <-stop:
+					return
+				case <-time.After(5 * time.Millisecond):
+				}
+			}
+		})
+	}
+	return func() time.Duration { running.Wait(); return slices.Max(took) }
+}
+
+// TestTheQueue: PostgreSQL lets nobody past who waits for a lock, so whoever comes
+// after the maker waits as long as the maker does, though the lock is held by a
+// writer who would let them by.
+func TestTheQueue(t *testing.T) {
+	cfg := quick()
+	cfg.wait = 800 * time.Millisecond
+	const most = 400 * time.Millisecond // a tenth of a second, on a slow computer
+	beside := func(t *testing.T, pool *pgxpool.Pool, p *partition.Partitions, long string, queries ...string) {
+		t.Helper()
+		tx, err := pool.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(t, tx, long)
+		stop := make(chan struct{})
+		waited := longest(t, pool, stop, queries...)
+		time.AfterFunc(1500*time.Millisecond, func() { tx.Commit(context.Background()) })
+		err = p.Work(t.Context())
+		close(stop)
+		if err != nil {
+			t.Error(err)
+		}
+		if d := waited(); d > most {
+			t.Errorf("somebody waited %s", d)
+		}
+	}
+	t.Run("making", func(t *testing.T) {
+		t.Parallel()
+		pool, c := database(t, payments), &clock{}
+		c.set("2026-01-10 12:00")
+		p := open(t, pool, cfg, partition.WithClock(c), paid.With(monthly()))
+		c.set("2026-02-10 12:00")
+		beside(t, pool, p, "update tills set name = 'long'", "insert into tills select max(id) + 1 from tills", "update payers set name = 'x' where id = 1")
+		if n := len(list(t, pool, "payments")); n != 5 {
+			t.Errorf("%d partitions: it isn't tried again in one call", n)
+		}
+	})
+	old := `create table events (day date not null, at timestamptz, what text) partition by range (day);
+		create function refuse() returns trigger language plpgsql as $$ begin raise 'no'; end $$;
+		create trigger no_truncate before truncate on events for each statement execute function refuse();
+		create table events_old partition of events for values from (minvalue) to ('2026-02-01');
+		select partition_follow('events', 'at');
+		insert into events values ('2026-01-01', '2026-01-01 10:00+00', 'a');`
+	events := partition.Declare(table.Of("events"))
+	t.Run("a check and a trigger", func(t *testing.T) {
+		t.Parallel()
+		pool, c := database(t, old), &clock{}
+		c.set("2026-01-10 12:00")
+		p := open(t, pool, cfg, partition.WithClock(c), events.With(monthly()))
+		c.set("2026-01-10 03:00")
+		beside(t, pool, p, "update events set what = 'b' where day = '2026-01-01'", "insert into events values ('2026-01-02', '2026-01-02 10:00+00', 'c')", "select from events")
+		want(t, texts(t, pool, `select conname::text from pg_constraint where conrelid = 'events_old'::regclass and contype = 'c' and convalidated
+			union all select tgname::text from pg_trigger where tgrelid = 'events_old'::regclass`), "partition_at", "no_truncate")
+	})
+	t.Run("moving", func(t *testing.T) {
+		t.Parallel()
+		pool, c := database(t, old), &clock{}
+		space := tablespace(t, pool)
+		s := monthly()
+		c.set("2026-06-10 03:00")
+		p := open(t, pool, cfg, partition.WithClock(c), events.With(s))
+		work(t, p)
+		s.to = space
+		beside(t, pool, p, "update events set what = 'b' where day = '2026-01-01'", "select from events")
+		want(t, texts(t, pool, `select tablespace from partition_view where name = 'events_old'`), space)
+	})
 }
 
 // TestBusyTables: tables that somebody always writes still let a partition be

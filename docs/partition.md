@@ -280,9 +280,12 @@ the table, and every writer waits behind it. Made apart and then attached, it to
 - Attaching locks every table that a foreign key of this one points at, and every one whose foreign key points here,
   against their writers. PostgreSQL takes those locks one after the other: whoever writes the first table then waits for
   whoever writes the last, and with tables that are written all the time some of those writers were ended by a
-  deadlock. So the module takes them all itself, before it attaches. It waits up to `lock_wait` (one second) for the first,
-  with nothing held, and a tenth of a second for the rest together. When one is refused it gives all of them back and
-  begins again with that one.
+  deadlock. So the module takes them all itself before it attaches, within a tenth of a second or not at all. When one
+  is refused it gives all of them back and begins again with that one.
+- **Whoever waits for a lock holds up everybody behind it,** since PostgreSQL lets nobody past: beside one transaction
+  that stayed open, all other writers stood still for as long as the module waited. So no step waits longer than a tenth
+  of a second for a lock that others would queue behind. It pauses for `lock_wait` (one second) and tries again, five
+  times in all, and then leaves the rest to the next hour.
 - PostgreSQL gives a partition the table's triggers for each row, and leaves out those that run once a statement. So
   `truncate` of one partition would get past a trigger that forbids it for the table. The module gives each
   partition these too.
@@ -364,7 +367,7 @@ A cfgx group for each table, from a nested module `partitionschema`, which names
 | `partitions.orders.back_for_days` | 30 | *later*; how long one that was brought back stays |
 | `partitions.quiet_hours` | `02:00-05:00` | when closing, moving and leaving may run |
 | `partitions.quiet_zone` | `UTC` | the time zone of those hours |
-| `partitions.lock_wait` | `1s` | how long a step waits for a lock before it tries again later |
+| `partitions.lock_wait` | `1s` | how long a step that finds a table busy pauses before it tries again |
 | `partitions.drop_after_days` | 7 | *later*; how long a detached table is kept |
 
 How often the work runs is the app's job schedule (every hour, or it could miss the quiet ones), and where the files go is its file

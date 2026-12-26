@@ -30,7 +30,9 @@ func (p *Partitions) close(ctx context.Context) error {
 	c := &closer{Partitions: p, conn: conn}
 	defer c.unlock(ctx)
 	// Neither drop index concurrently nor vacuum runs in a transaction, so the
-	// waits are the session's, and are put back at the end.
+	// waits are the session's, and are put back at the end. Nobody who reads or
+	// writes queues behind these two or behind the reading of a new check, so they wait
+	// for lock_wait.
 	if err := conn.QueryRow(ctx, `select current_setting('lock_timeout'), current_setting('statement_timeout')`).Scan(&c.lock, &c.statement); err != nil {
 		return err
 	}
@@ -71,7 +73,7 @@ func (c *closer) unlock(ctx context.Context) {
 
 func (c *closer) table(ctx context.Context, s Set) error {
 	var t *split
-	err := c.patiently(ctx, c.conn, func(tx pgx.Tx) (err error) {
+	err := c.alone(ctx, c.conn, func(tx pgx.Tx) (err error) {
 		t, err = inspect(ctx, tx, s.table)
 		return err
 	})
@@ -123,6 +125,18 @@ func (c *closer) part(ctx context.Context, t *split, p part, to string, due bool
 	return nil
 }
 
+// briefly runs SQL that locks a partition against its readers or writers, and
+// that is quick once it has the lock.
+func (c *closer) briefly(ctx context.Context, sql string) error {
+	return c.patiently(ctx, c.conn, func(tx pgx.Tx) error {
+		if err := setLockTimeout(ctx, tx, queued); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, sql)
+		return err
+	})
+}
+
 // follow gives a partition that others made the checks it lacks. Reading its
 // rows blocks nobody.
 func (c *closer) follow(ctx context.Context, t *split, p part) error {
@@ -131,7 +145,7 @@ func (c *closer) follow(ctx context.Context, t *split, p part) error {
 		err := c.conn.QueryRow(ctx, `select count(*) > 0, coalesce(bool_and(convalidated), false) from pg_constraint where conrelid = to_regclass($1) and conname = $2`,
 			quote(p.name), f.checkName()).Scan(&there, &valid)
 		if err == nil && !there {
-			_, err = c.conn.Exec(ctx, fmt.Sprintf("alter table %s add %s not valid", quote(p.name), f.check(p.from, p.until)))
+			err = c.briefly(ctx, fmt.Sprintf("alter table %s add %s not valid", quote(p.name), f.check(p.from, p.until)))
 		}
 		if err == nil && !valid {
 			_, err = c.conn.Exec(ctx, fmt.Sprintf("alter table %s validate constraint %s", quote(p.name), quote(f.checkName())))
@@ -150,7 +164,7 @@ func (c *closer) guard(ctx context.Context, t *split, p part) error {
 		var there bool
 		err := c.conn.QueryRow(ctx, `select exists (select 1 from pg_trigger where tgrelid = to_regclass($1) and tgname = $2)`, quote(p.name), g.name).Scan(&there)
 		if err == nil && !there {
-			_, err = c.conn.Exec(ctx, g.on(p.name))
+			err = c.briefly(ctx, g.on(p.name))
 		}
 		if err != nil {
 			return err
@@ -162,7 +176,10 @@ func (c *closer) guard(ctx context.Context, t *split, p part) error {
 // move takes a closed partition and its indexes to a tablespace. PostgreSQL
 // locks the partition while it copies the files.
 func (c *closer) move(ctx context.Context, t *split, p part, to string) error {
-	err := pgx.BeginFunc(ctx, c.conn, func(tx pgx.Tx) error {
+	err := c.patiently(ctx, c.conn, func(tx pgx.Tx) error {
+		if err := setLockTimeout(ctx, tx, queued); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, fmt.Sprintf("alter table %s set tablespace %s", quote(p.name), quote(to))); err != nil {
 			return err
 		}

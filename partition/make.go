@@ -25,7 +25,7 @@ func (p *Partitions) ahead(ctx context.Context, s Set) (ready int, err error) {
 	today := dayOf(p.clock.Now())
 	for {
 		done := false
-		err = p.patiently(ctx, p.pool, func(tx pgx.Tx) error {
+		err = p.alone(ctx, p.pool, func(tx pgx.Tx) error {
 			t, err := inspect(ctx, tx, s.table)
 			if err != nil {
 				return err
@@ -111,7 +111,7 @@ func (t *split) gap(day time.Time) (from, until time.Time, ok bool) {
 func (p *Partitions) since(ctx context.Context, s Set, day time.Time) error {
 	for n := 0; ; n++ {
 		done := false
-		err := p.patiently(ctx, p.pool, func(tx pgx.Tx) error {
+		err := p.alone(ctx, p.pool, func(tx pgx.Tx) error {
 			t, err := inspect(ctx, tx, s.table)
 			if err != nil {
 				return err
@@ -151,7 +151,7 @@ func (p *Partitions) create(ctx context.Context, tx pgx.Tx, t *split, from, unti
 	if err := errors.Join(err1, err2); err != nil {
 		return err
 	}
-	if err := p.lock(ctx, tx, t); err != nil {
+	if err := lockAll(ctx, tx, t.locks); err != nil {
 		return fmt.Errorf("partition: making %s: %w", name, err)
 	}
 	var q strings.Builder
@@ -182,45 +182,28 @@ func (p *Partitions) create(ctx context.Context, tx pgx.Tx, t *split, from, unti
 	return nil
 }
 
-// atOnce is the longest that attaching a partition waits for a lock while it holds
-// others, and so the longest that a writer of one table waits for a writer of
-// another. It is well below PostgreSQL's deadlock_timeout, a second, after which
-// one of them would be ended.
-const atOnce = 100 * time.Millisecond
-
-// lock takes every lock that attaching a partition needs: the table's, and those
+// lockAll takes every lock that attaching a partition needs: the table's, and those
 // of the tables that its foreign keys go to and come from. attach itself would
 // take them one after the other, and hold up whoever writes the first for as long
-// as somebody writes the last. Here only the first is waited for that long, with
-// nothing held. One that is refused after it gives all of them back, and
-// comes first in the next round: that is also the order in which the app takes
-// them, if it has one.
-func (p *Partitions) lock(ctx context.Context, tx pgx.Tx, t *split) error {
-	wait, locks := p.lockWait(), slices.Clone(t.locks)
+// as somebody writes the last. Here all of them are taken within queued, or none.
+// The one that was refused comes first in the next round: that is also the order in
+// which the app takes them, if it has one.
+func lockAll(ctx context.Context, tx pgx.Tx, locks []lock) error {
+	locks = slices.Clone(locks)
 	for n := 0; ; n++ {
-		refused := 0
+		refused, until := 0, time.Now().Add(queued)
 		err := pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) error { // a savepoint, which gives its locks back
-			var until time.Time
 			for i, l := range locks {
-				patience := wait
-				if refused = i; i == 1 {
-					until = time.Now().Add(min(wait, atOnce))
-				}
-				if i > 0 {
-					patience = time.Until(until)
-				}
-				if err := setLockWait(ctx, tx, patience); err != nil {
+				refused = i
+				if err := setLockTimeout(ctx, tx, time.Until(until)); err != nil {
 					return err
 				}
 				if _, err := tx.Exec(ctx, "lock table only "+l.table+" in "+l.mode+" mode"); err != nil {
 					return err
 				}
 			}
-			return nil
+			return setLockTimeout(ctx, tx, queued)
 		})
-		if err == nil {
-			return setLockWait(ctx, tx, wait)
-		}
 		if !gaveWay(err) || refused == 0 || n == len(locks) {
 			return err
 		}

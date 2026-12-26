@@ -164,34 +164,43 @@ type beginner interface {
 // tries is how often a step that gave way to a lock is tried in one call.
 const tries = 5
 
-// patiently runs one step in a transaction that waits no longer than
-// lock_wait for a lock, and tries again a few times. Nobody else makes
-// partitions meanwhile.
+// queued is the longest that a step waits for a lock that others would have to queue
+// behind: PostgreSQL lets nobody past who waits for one, so they wait as
+// long. It is also far below deadlock_timeout, a second, after which one of
+// them would be ended.
+const queued = 100 * time.Millisecond
+
+// patiently runs one step in a transaction that waits no longer than queued for
+// a lock, and tries it again a few times, lock_wait apart.
 func (p *Partitions) patiently(ctx context.Context, db beginner, step func(tx pgx.Tx) error) error {
-	wait := p.lockWait()
 	for n := 1; ; n++ {
-		err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-			// The makers wait for each other, whatever lock_timeout is.
-			if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1)`, makerKey); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `select set_config('timezone', 'UTC', true), set_config('datestyle', 'ISO', true)`); err != nil {
-				return err
-			}
-			if err := setLockWait(ctx, tx, wait); err != nil {
-				return err
-			}
-			return step(tx)
-		})
+		err := pgx.BeginFunc(ctx, db, step)
 		if !gaveWay(err) || n == tries {
 			return err
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(wait):
+		case <-time.After(p.lockWait()):
 		}
 	}
+}
+
+// alone is patiently while nobody else makes partitions.
+func (p *Partitions) alone(ctx context.Context, db beginner, step func(tx pgx.Tx) error) error {
+	return p.patiently(ctx, db, func(tx pgx.Tx) error {
+		// The makers wait for each other, however long that is.
+		if _, err := tx.Exec(ctx, `select set_config('lock_timeout', '0', true), set_config('timezone', 'UTC', true), set_config('datestyle', 'ISO', true)`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1)`, makerKey); err != nil {
+			return err
+		}
+		if err := setLockTimeout(ctx, tx, queued); err != nil {
+			return err
+		}
+		return step(tx)
+	})
 }
 
 // lockWait is the setting, and never 0, which PostgreSQL takes for ever.
@@ -199,8 +208,8 @@ func (p *Partitions) lockWait() time.Duration {
 	return max(p.cfg.PartitionsLockWait(), time.Millisecond)
 }
 
-// setLockWait sets how long the transaction's next statements wait for a lock.
-func setLockWait(ctx context.Context, tx pgx.Tx, wait time.Duration) error {
+// setLockTimeout sets how long the transaction's next statements wait for a lock.
+func setLockTimeout(ctx context.Context, tx pgx.Tx, wait time.Duration) error {
 	_, err := tx.Exec(ctx, `select set_config('lock_timeout', $1, true)`, fmt.Sprint(max(wait.Milliseconds(), 1)))
 	return err
 }

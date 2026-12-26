@@ -79,7 +79,7 @@ func schemaErr(table, format string, args ...any) error {
 
 // check holds the database against New's tables.
 func (p *Partitions) check(ctx context.Context) error {
-	return p.patiently(ctx, p.pool, func(tx pgx.Tx) error {
+	return p.alone(ctx, p.pool, func(tx pgx.Tx) error {
 		var there bool
 		if err := tx.QueryRow(ctx, `select to_regclass('partition_dates') is not null`).Scan(&there); err != nil {
 			return err
