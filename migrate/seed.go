@@ -47,12 +47,12 @@ func (m *Migrator) Seed(ctx context.Context, seeds ...Seed) error {
 		seen[s.Name] = true
 	}
 	return m.locked(ctx, func(conn *pgxpool.Conn) error {
-		st, err := m.Status(ctx)
+		st, err := m.status(ctx, conn)
 		if err != nil {
 			return err
 		}
 		if !st.Current() {
-			return fmt.Errorf("%w: the database is at version %d (dirty: %v), and the files end at %d", ErrNotCurrent, st.Version, st.Dirty, st.Latest)
+			return fmt.Errorf("%w: the database is at version %d (dirty: %v, skipped: %d), and the files end at %d", ErrNotCurrent, st.Version, st.Dirty, st.Skipped, st.Latest)
 		}
 		if _, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_seeds (
 			name text PRIMARY KEY,

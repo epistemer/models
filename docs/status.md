@@ -3,6 +3,36 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-26: every migration run is kept, and `Up` can run a skipped one (A13)
+
+- **Decided by you:** every run is stored ("it should store all the runs instead
+  of a single row"), and `Up` stops on a skipped file, asks with `AskSkipped`
+  or runs it with `RunSkipped` ("Lock it").
+- **Landed:** `Migrator.Runs`, `Run`, `Direction`, `UpOption`, `AskSkipped` and
+  `RunSkipped`. `schema_migrations_run` has a row per run, in place of the row
+  per version of the day before, which no release has had.
+- **Decided for you:** R2 to R13 in interface §11, A13. The two that matter
+  most: a late file leaves golang-migrate's number alone, so one that fails
+  can be mended and run again; and an error is kept without the file's text or a
+  row's values.
+- **Checked** with 25 faults planted in the code. Two weren't caught at first: a
+  `Force` below a version that had run, and a run whose context ended while its
+  file ran. Each has a test now. Two more change nothing that a caller can see.
+- **Next:** Gemini's review, then the tag `migrate/v0.9.0`.
+
+## 2026-12-25: a record of the migrations that ran (A13)
+
+- **Landed:** `ErrSkipped`, `Status.Skipped` and the table
+  `schema_migrations_run`. An app found it: a database that has run 1 and 3 was
+  current with files 1, 2 and 3, and the table of 2 wasn't there.
+- **Postmortem.** How it got in: golang-migrate's one number was taken for a
+  record of what ran. It is one only while files come in the order of their
+  numbers. Why nothing caught it: every test had one set of files, or a set
+  and an older one; none had a file that came late. What catches it now:
+  `TestASkippedMigrationIsRefused`.
+- **Decided for you:** R1 to R6 in interface §11, A13.
+- **Next:** Gemini's review, then the tag `migrate/v0.9.0`.
+
 ## 2026-12-22: columns that hold several values (A12)
 
 - **Landed:** `column.Many`, `Column.Elem`, `Value.Many` and `column.Each`;
