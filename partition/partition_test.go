@@ -531,7 +531,7 @@ var paid = partition.Declare(table.Of("payments"))
 // back of the table's guard.
 func TestStatementTriggers(t *testing.T) {
 	pool, c := database(t, payments+`
-		create table payments_old (like payments including all);
+		create table payments_old (like payments including all excluding identity);
 		alter table payments attach partition payments_old for values from (minvalue) to ('2026-01-01');
 		create table audit (what text);
 		create function noted() returns trigger language plpgsql as $$ begin insert into audit select tg_table_name || ' ' || count(*) from new_rows; return null; end $$;
