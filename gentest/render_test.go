@@ -26,6 +26,9 @@ const root = ".."
 
 const domain = "sqlc.request/v1"
 
+// generators are models' generators, which share the checks of interface §6.
+var generators = []string{"labels", "enums", "views", "pgx", "tables"}
+
 var shopRequest = genxtest.Input{Path: "../testdata/shop/request.json", Domain: domain}
 
 // render runs one generator twice and fails unless both runs give the same
@@ -92,6 +95,8 @@ func TestDefaults(t *testing.T) {
 		only(t, render(t, "views", nil, shopRequest), "models/zz_models_views.go"))
 	golden(t, "shop-defaults_pgx.go.txt",
 		only(t, render(t, "pgx", nil, shopRequest), "models/zz_models_pgx.go"))
+	golden(t, "shop-defaults_tables.go.txt",
+		only(t, render(t, "tables", nil, shopRequest), "models/zz_models_tables.go"))
 }
 
 // TestDirAndPackage: the files follow dir and package.
@@ -114,6 +119,10 @@ func TestDirAndPackage(t *testing.T) {
 	pgx := only(t, render(t, "pgx", params, shopRequest), "internal/store/zz_db_pgx.go")
 	if !bytes.Contains(pgx, []byte("\npackage db\n")) {
 		t.Errorf("pgx file isn't in package db:\n%s", pgx)
+	}
+	tables := only(t, render(t, "tables", params, shopRequest), "internal/store/zz_db_tables.go")
+	if !bytes.Contains(tables, []byte("\npackage db\n")) {
+		t.Errorf("tables file isn't in package db:\n%s", tables)
 	}
 }
 
@@ -175,7 +184,7 @@ func enum(name string, values ...string) string {
 // TestNothingToWrite: no request, or a schema that gives no label, writes
 // nothing; an enum with no values still gets its Label().
 func TestNothingToWrite(t *testing.T) {
-	for _, g := range []string{"labels", "enums", "views", "pgx"} {
+	for _, g := range generators {
 		if files := render(t, g, nil); len(files) != 0 {
 			t.Errorf("%s with no request wrote %v", g, names(files))
 		}
@@ -238,7 +247,7 @@ func TestLetterOutsideASCIIInAValue(t *testing.T) {
 // TestParamsWithoutRequest: parameters are checked on every run (§3).
 func TestParamsWithoutRequest(t *testing.T) {
 	for _, params := range []map[string]any{{"dir": "models/"}, {"package": "type"}, {"dir": "my models", "package": "models"}} {
-		for _, g := range []string{"labels", "enums", "views", "pgx"} {
+		for _, g := range generators {
 			f := &failure{TB: t}
 			genxtest.RenderParams(f, root, g, params)
 			if !strings.Contains(f.msg, "models: parameter") {
@@ -346,7 +355,7 @@ func TestRefusals(t *testing.T) {
 			return []genxtest.Input{request(t, "public", public(table("note", "id"), ""), `{"name": "L10nNotes"}`)}
 		}, `models: query "L10nNotes" gives sqlc the Go name "L10nNotes"; names starting with "L10n" are reserved for labels`},
 	} {
-		for _, g := range []string{"labels", "enums", "views", "pgx"} {
+		for _, g := range generators {
 			t.Run(c.name+"/"+g, func(t *testing.T) {
 				f := &failure{TB: t}
 				files := genxtest.RenderParams(f, root, g, c.params, c.inputs(t)...)
@@ -472,6 +481,7 @@ func TestEveryNameAFileUsesIsRefused(t *testing.T) {
 			only(t, render(t, "views", nil, request(t, "public", public("", state), report)), "models/zz_models_views.go")},
 		{"enums", "enums", "", "", golden("shop-defaults_enums.go.txt")},
 		{"pgx", "pgx", "", "", golden("shop-defaults_pgx.go.txt")},
+		{"tables", "tables", view, "", golden("shop-defaults_tables.go.txt")},
 	} {
 		file, err := parser.ParseFile(token.NewFileSet(), c.name, c.file, 0)
 		if err != nil {
@@ -491,7 +501,7 @@ func TestEveryNameAFileUsesIsRefused(t *testing.T) {
 			}
 			return true
 		})
-		if len(used) < 3 {
+		if len(used) < 3 && !(c.generator == "tables" && used["table"]) { // a tables file uses one name
 			t.Errorf("%s: only %v found", c.name, used)
 		}
 		for name := range used {
@@ -566,6 +576,63 @@ func TestPgxRefusals(t *testing.T) {
 				if f.msg != "" {
 					t.Errorf("%s refused it too: %s", g, f.msg)
 				}
+			}
+		})
+	}
+}
+
+// TestTables: a relation's variable is sqlc's Go type for it and "Table",
+// whatever the prefix, and its value is the name in SQL, as it is.
+func TestTables(t *testing.T) {
+	in := request(t, "public", public(strings.Join([]string{table("app_orders", "id"), table("people", "id"),
+		table("order_view", "id"), table("2nd_status", "id")}, ", "), ""), "")
+	got := only(t, render(t, "tables", map[string]any{"table_prefix": "app_"}, in), "models/zz_models_tables.go")
+	for _, want := range []string{
+		`AppOrderTable = table.Of("app_orders")`, `PersonTable = table.Of("people")`,
+		`OrderViewTable = table.Of("order_view")`, `_2ndStatusTable = table.Of("2nd_status")`,
+	} {
+		if !bytes.Contains(squeeze(got), []byte(want)) {
+			t.Errorf("no %s in\n%s", want, got)
+		}
+	}
+}
+
+// squeeze makes one space of each run of them, which gofmt's alignment adds.
+func squeeze(b []byte) []byte { return []byte(strings.Join(strings.Fields(string(b)), " ")) }
+
+// TestTablesRefusals: the cases of interface §6 that are tables' own. labels
+// refuses none of them.
+func TestTablesRefusals(t *testing.T) {
+	in := func(tables, enums, queries string) func(t *testing.T) genxtest.Input {
+		return func(t *testing.T) genxtest.Input { return request(t, "public", public(tables, enums), queries) }
+	}
+	note := table("note", "id")
+	for _, c := range []struct {
+		name  string
+		input func(t *testing.T) genxtest.Input
+		want  string
+	}{
+		{"query hiding table", in(note, "", `{"name": "Table"}`), `models: query "Table" gives sqlc the constant "table", which hides a name the tables file uses`},
+		{"outside ASCII", in(table("caf\u00e9", "id"), "", ""), "models: table \"caf\u00e9\": sqlc's Go name for it can't be derived"},
+		{"a query of that name", in(note, "", `{"name": "NoteTable"}`), `models: table "note": its name's variable "NoteTable" is already a query's, a relation's or an enum's Go name`},
+		{"a table of that name", in(note+", "+table("note_tables", "id"), "", ""), `models: table "note": its name's variable "NoteTable" is already a query's, a relation's or an enum's Go name`},
+		{"an enum of that name", in(note, enum("note_table", "a"), ""), `models: table "note": its name's variable "NoteTable" is already a query's, a relation's or an enum's Go name`},
+		{"an enum's constant of that name", in(note, enum("note", "table"), ""), `models: table "note": its name's variable "NoteTable" is already a query's, a relation's or an enum's Go name`},
+		{"two tables, one type", in(note+", "+table("notes", "id"), "", ""), `models: tables "note" and "notes" both give the variable "NoteTable"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := &failure{TB: t}
+			files := genxtest.RenderParams(f, root, "tables", nil, c.input(t))
+			if f.msg == "" {
+				t.Fatalf("no refusal; wrote %v", names(files))
+			}
+			if !strings.Contains(f.msg, c.want) {
+				t.Errorf("message:\n%s\nwant it to contain:\n%s", f.msg, c.want)
+			}
+			f = &failure{TB: t}
+			genxtest.RenderParams(f, root, "labels", nil, c.input(t))
+			if f.msg != "" {
+				t.Errorf("labels refused it too: %s", f.msg)
 			}
 		})
 	}

@@ -1,0 +1,102 @@
+-- What models' partition keeps, as partition.Schema has it (db_test.go checks that).
+create type partition_state as enum ('open', 'closed');
+
+create table partitions (
+    name      text primary key,
+    parent    text not null,
+    from_day  date, -- null: from the beginning
+    until_day date not null,
+    state     partition_state not null default 'open',
+    closed_at timestamptz,
+    check (from_day < until_day),
+    unique (parent, until_day)
+);
+
+create table partition_indexes (
+    parent     text not null,
+    name       text not null check (name ~ '^[a-z_][a-z0-9_]*$'),
+    definition text not null,
+    primary key (parent, name)
+);
+
+create table partition_dates (
+    parent text not null,
+    name   text not null,
+    primary key (parent, name)
+);
+
+create function dated_id_floor(day date) returns bigint language sql immutable strict parallel safe as
+$$ select (day - date '2000-01-01')::bigint << 37 $$;
+
+create function dated_id(at timestamptz, seq regclass) returns bigint language sql volatile strict as
+$$ select dated_id_floor((at at time zone 'UTC')::date) | (nextval(seq) & 137438953471) $$;
+
+create function dated_id_day(id bigint) returns date language sql immutable strict parallel safe as
+$$ select date '2000-01-01' + (id >> 37)::int $$;
+
+create function partition_follow(tab regclass, col text) returns void language sql as
+$$ insert into partition_dates (parent, name) select relname, col from pg_class where oid = tab $$;
+
+create function partition_while_open(tab regclass, idx text, def text) returns void language plpgsql as $$
+declare
+    part text;
+begin
+    insert into partition_indexes (parent, name, definition) select relname, idx, def from pg_class where oid = tab;
+    for part in select c.relname from pg_inherits i join pg_class c on c.oid = i.inhrelid
+        where i.inhparent = tab and not exists (select 1 from partitions p where p.name = c.relname and p.state <> 'open')
+    loop
+        execute format('create index %I on %I %s', part || '_' || idx, part, def);
+    end loop;
+end $$;
+
+create function partition_index_drop(tab regclass, idx text) returns void language plpgsql as $$
+declare
+    part text;
+begin
+    delete from partition_indexes i using pg_class c where c.oid = tab and i.parent = c.relname and i.name = idx;
+    for part in select c.relname from pg_inherits i join pg_class c on c.oid = i.inhrelid where i.inhparent = tab loop
+        execute format('drop index if exists %I', part || '_' || idx);
+    end loop;
+end $$;
+
+create function partition_trigger_drop(tab regclass, trg text) returns void language plpgsql as $$
+declare
+    part text;
+begin
+    execute format('drop trigger %I on %s', trg, tab);
+    for part in select c.relname from pg_inherits i join pg_class c on c.oid = i.inhrelid where i.inhparent = tab loop
+        execute format('drop trigger if exists %I on %I', trg, part);
+    end loop;
+end $$;
+
+create function partition_forget(tab text) returns void language sql as $$
+    delete from partition_indexes where parent = tab;
+    delete from partition_dates where parent = tab;
+    delete from partitions where parent = tab;
+$$;
+
+create view partition_view as
+    select p.name, p.parent, p.from_day, p.until_day, p.state, p.closed_at,
+        greatest(c.reltuples, 0)::bigint as row_count,
+        pg_total_relation_size(c.oid)::bigint as size_bytes,
+        coalesce(s.spcname, 'pg_default')::text as tablespace
+    from partitions p
+    join pg_catalog.pg_class c on c.oid = to_regclass(quote_ident(p.name))
+    left join pg_catalog.pg_tablespace s on s.oid = c.reltablespace;
+
+comment on view partition_view is 'Partitions';
+comment on column partition_view.parent is 'Table';
+comment on column partition_view.from_day is 'From';
+comment on column partition_view.until_day is 'Until';
+comment on column partition_view.row_count is 'Rows, about';
+comment on column partition_view.size_bytes is 'Size in bytes, with indexes';
+
+-- The pages that people opened: rows are only ever added, and read by day. A
+-- partition holds a week, and the program makes them ahead of time.
+CREATE TABLE shop_visit (
+  day date NOT NULL,
+  seen_at timestamptz NOT NULL,
+  page text NOT NULL
+) PARTITION BY RANGE (day);
+CREATE INDEX shop_visit_page ON shop_visit (page, day);
+SELECT partition_follow('shop_visit', 'seen_at');

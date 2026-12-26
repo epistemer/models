@@ -12,7 +12,7 @@ tool (
 require (
 	github.com/epistemer/genx v0.2.0
 	github.com/epistemer/i18n v0.2.0
-	github.com/epistemer/models v0.0.0-20261114014651-6c6ecae39c67
+	github.com/epistemer/models v0.8.0
 	github.com/jackc/pgx/v5 v5.9.2
 )
 
@@ -29,6 +29,7 @@ require (
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/epistemer/models/migrate v0.0.0
+	github.com/epistemer/models/partition v0.0.0
 	github.com/fatih/structtag v1.2.0 // indirect
 	github.com/go-sql-driver/mysql v1.9.2 // indirect
 	github.com/google/cel-go v0.24.1 // indirect
@@ -79,3 +80,5 @@ require (
 )
 
 replace github.com/epistemer/models/migrate => ../../migrate
+
+replace github.com/epistemer/models/partition => ../../partition

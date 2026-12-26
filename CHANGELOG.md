@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+Names of tables, and large tables split by date: amendment A15, locked by
+epistemer on 2026-12-26.
+
+### Added
+
+- **The generator `tables`** writes a typed name for every table and view,
+  `models.OrderTable`, in the new package `table`. Add it to `generators:` in genx.yaml; nothing
+  changes without it.
+- **The nested module `partition`** (`partition/v0.1.0`) makes the partitions of a table ahead of time and closes
+  old ones: `partition.Schema` for a migration, `Declare`, `New` and `Work`, and `partition_view` for a page. Partitions
+  don't leave the database yet.
+- **`partition/partitiontest`:** `Check` takes a table through its life, and `AtMost` fails a query that would search
+  every partition.
+- **The nested module `partition/partitionschema`** (`partition/partitionschema/v0.1.0`) declares the settings for a
+  cfgx app.
+
 ## v0.8.0 (2026-12-23)
 
 Columns for reports, for arrays and for a program's own rows: amendments A10

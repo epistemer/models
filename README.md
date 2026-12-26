@@ -6,10 +6,10 @@ every enum value, table, view and column; `Label()`, `Value()`, text
 methods and an option list for every enum type; a paged, searchable
 listing method and a column set for every view whose name ends in `_view`;
 a column set for every report, a `:many` query whose name ends in `Report`;
-and `RegisterTypes` for pgx. It is four trivial generators run by
-[genx](https://github.com/epistemer/genx), plus three small runtime
-packages, `listing`, `option` and `column`, whose interfaces neozp's table
-and form packages build on; [i18n](https://github.com/epistemer/i18n) turns the
+`RegisterTypes` for pgx; and a typed name for every table. It is five trivial generators run by
+[genx](https://github.com/epistemer/genx), plus four small runtime
+packages, `listing`, `option`, `column` and `table`, whose types neozp's table
+and form packages and `partition` build on; [i18n](https://github.com/epistemer/i18n) turns the
 labels into Go.
 
 ```go
@@ -261,6 +261,33 @@ err = counter.Add(ctx, tx, key, 1, amount)
 ```
 
 Copy `counter.Schema` into a migration of the app's own.
+
+## Large tables, split by date
+
+The nested module `github.com/epistemer/models/partition` keeps a large table in
+partitions of a week, a month or a quarter: it makes them ahead of time, and closes old ones by
+settings that admins change (interface §4.12). The migration declares it:
+
+```sql
+create table orders (id bigint primary key, placed_at timestamptz not null, ...) partition by range (id);
+select partition_follow('orders', 'placed_at');
+select partition_while_open('orders', 'waiting', '(state, placed_at)'); -- an index that old partitions don't keep
+```
+
+```go
+var Orders = partition.Declare(models.OrderTable) // from the generator `tables`
+
+parts, err := partition.New(ctx, pool, cfg, Orders.With(ordersPartitions{cfg})) // makes what is missing
+err = parts.Work(ctx)                                                           // from a job, every hour
+```
+
+- **It isn't for speed** until a table is very large: [partition.md](docs/partition.md) has
+  the measurements, and what size is worth it. Splitting a table later is a transaction of a fraction of a second.
+- **An id carries its day** (`dated_id`), so keys, foreign keys and `where id = $1` stay as they are.
+- **Test the queries:** `partitiontest.AtMost(t, pool, 1, ...)` fails on one that would search every partition.
+
+Copy `partition.Schema` into a migration of the app's own.
+[examples/shop](examples/shop/README.md) keeps its visits that way.
 
 ## What you get
 

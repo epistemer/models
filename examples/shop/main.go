@@ -3,7 +3,8 @@
 // declared by i18n. It prints the labels in the source language and, with a
 // database in DATABASE_URL, migrates it, seeds a demo shop once (models'
 // migrate) and prints a page of paid orders, and the customers who have one,
-// through listings and a report of orders per day through its column set.
+// through listings and a report of orders per day through its column set. It
+// keeps the visits in weekly partitions (models' partition), and prints them.
 package main
 
 //go:generate go tool genx
@@ -22,6 +23,7 @@ import (
 	"github.com/epistemer/models/examples/shop/models"
 	"github.com/epistemer/models/listing"
 	"github.com/epistemer/models/migrate"
+	"github.com/epistemer/models/partition"
 )
 
 func main() {
@@ -77,7 +79,44 @@ func run(ctx context.Context, url string) error {
 	for _, c := range customers {
 		fmt.Printf("  %d %s\n", c.ID, c.FullName)
 	}
-	return reportOrders(ctx, pool)
+	if err := reportOrders(ctx, pool); err != nil {
+		return err
+	}
+	return visit(ctx, pool)
+}
+
+// visits is the table that the migration splits by day.
+var visits = partition.Declare(models.ShopVisitTable)
+
+// weekly are its settings. An app takes them from cfgx (partitionschema), so
+// that admins change them.
+type weekly struct{}
+
+func (weekly) Size() partition.Size { return partition.Week }
+func (weekly) Ahead() int           { return partition.DefaultAhead }
+func (weekly) CloseAfterDays() int  { return partition.DefaultCloseAfterDays }
+func (weekly) CloseTo() string      { return "" }
+
+// visit makes the partitions that are missing, records a visit, and prints the
+// partitions there are. A server would call parts.Work from a job every hour.
+func visit(ctx context.Context, pool *pgxpool.Pool) error {
+	if _, err := partition.New(ctx, pool, nil, visits.With(weekly{})); err != nil {
+		return err
+	}
+	q := models.New(pool)
+	if err := q.AddVisit(ctx, models.AddVisitParams{SeenAt: time.Now(), Page: "/"}); err != nil {
+		return err
+	}
+	c := models.PartitionViewColumns
+	parts, _, err := q.ListPartitionView(ctx, listing.Query{Sort: []listing.Sort{{Column: c.UntilDay.Name}, {Column: c.Name.Name}}})
+	if err != nil {
+		return err
+	}
+	fmt.Println(models.L10nPartitionView.T(ctx))
+	for _, p := range parts {
+		fmt.Printf("  %s %s: %s, %s: %s\n", p.Name, c.UntilDay.Label.T(ctx), p.UntilDay.Format(time.DateOnly), c.State.Label.T(ctx), p.State.Label().T(ctx))
+	}
+	return nil
 }
 
 // demo is the example's seed: a customer and three orders. It runs once
