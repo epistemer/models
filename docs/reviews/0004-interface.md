@@ -11,7 +11,7 @@ Fifteen findings: twelve accepted (three of them in part), three rejected.
 
 | # | Severity | Finding | Outcome |
 |---|----------|---------|---------|
-| 1 | Critical | A quoted name like `"first name"`, or one that `zpPascal` empties (`_`), gives a variable that isn't a Go identifier, or `L10n` itself | **Accepted.** §6 refuses a `<T>` or `<C>` that is empty or not a Go identifier |
+| 1 | Critical | A quoted name like `"first name"`, or one that `asciiPascal` empties (`_`), gives a variable that isn't a Go identifier, or `L10n` itself | **Accepted.** §6 refuses a `<T>` or `<C>` that is empty or not a Go identifier |
 | 2 | Critical | "First letter" in `structName` misreads `2fa`; an enum named `_` gives an empty type name | **Accepted.** §5.1 says "first character, if it is a letter"; §6 refuses an empty `structName` |
 | 3 | Critical | The numbering rule was ambiguous, and `value_1` then `!!` gives two `value_1` | **Accepted.** §5.2 states sqlc's algorithm step by step. Checked on sqlc v1.29.0: it declares `EValue1` twice and its own Go breaks; models refuses the duplicate variable |
 | 4 | Critical | `package` as "a Go identifier" can't be checked in jq, allows `_`, clashes with genx §7, and a `null` default accepts any JSON type | **Accepted.** §3: a string matching `^[A-Za-z_][A-Za-z0-9_]*$`, not `_`, not a keyword |

@@ -29,9 +29,8 @@ sqlc generate  →  models/codegen_request.json (sqlc.request/v1, foreign)
   change to what an app writes or gets back is an amendment.
 - **Versions.** The first usable release is `v0.1.0`. `v1.0.0` is
   epistemer's call. It waits until Confab uses models's whole surface with no open bug or
-  contradiction finding against it ([neozp D2](https://github.com/epistemer/neozp/blob/main/docs/decisions.md)). Moving zp onto neozp is out of neozp's scope (told
-  2026-11-16): no item here plans or waits for it, and zp stays only a
-  record of what the framework must do.
+  contradiction finding against it ([neozp D2](https://github.com/epistemer/neozp/blob/main/docs/decisions.md)). Moving an existing app onto neozp is out of
+  neozp's scope (told 2026-11-16): no item here plans or waits for it.
 - **Sizes.** S is up to 1 day, M is 2–3 days, for one developer without AI
   help. They order the work; they don't promise dates.
 
@@ -40,9 +39,9 @@ sqlc generate  →  models/codegen_request.json (sqlc.request/v1, foreign)
 | Milestone | Goal | Needs |
 |-----------|------|-------|
 | [M0](#m0--foundation) | Ownership, design record, this plan, reviewed | – |
-| [M1](#m1--unknowns-genx-parameters-and-the-freeze) | Every zp key matched; a fixture; genx gets parameters; interface frozen | M0 |
+| [M1](#m1--unknowns-genx-parameters-and-the-freeze) | Every key matched; a fixture; genx gets parameters; interface frozen | M0 |
 | [M2](#m2--the-generators) | `labels` and `enums`, with tests | M1 |
-| [M3](#m3--an-example-and-zp) | An example app; a comparison with zp | M2 |
+| [M3](#m3--an-example-and-a-large-schema) | An example app; a run on a large schema | M2 |
 | [M4](#m4--v010) | Docs, the skill, `v0.1.0` | M3 |
 | [M5](#m5--listings-of-views-v020) | Listings of views: a generator and a runtime package, `v0.2.0` | M4 |
 | [M6](#m6--interfaces-for-ui-packages-v030) | `option.SelectOption`, `listing.Source` and `listing.Labeler`, `v0.3.0` | M5 |
@@ -61,7 +60,8 @@ sqlc generate  →  models/codegen_request.json (sqlc.request/v1, foreign)
 4. If the behaviour differs from interface.md, that document is amended in
    the same PR.
 5. A new dependency needs an ADR.
-6. Nothing of zp's schema, table names or enum names enters the repository.
+6. Examples and tests use a toy shop, never a private app's names or
+   details.
 
 ---
 
@@ -77,7 +77,7 @@ sqlc generate  →  models/codegen_request.json (sqlc.request/v1, foreign)
 
 | ✓ | ID | Item | Size | Done when |
 |---|----|------|------|-----------|
-| ☑ | M1.1 | **S1: every label as a trivial generator.** On a copy of zp in a scratch folder, write the labels of enum values, tables, views and columns with D4's keys and D6's variables, a hard-coded prefix standing in for the parameter. Audit zp's `sqlc.yaml` (`rename`, `initialisms`, enum `overrides`), its views (materialized ones included) and its SQL comments against D7–D9 | M | [ADR 0002](adr/0002-spike-s1-zp-labels.md) with the comparison: the key set equals zp's keys (its `i18n.go` and `enums.go`), every one, and the variables match. **Kill criterion:** if a key can't be matched in jq, a producer program writes the labels, and ADR 0001 is amended |
+| ☑ | M1.1 | **S1: every label as a trivial generator.** On a large schema in a scratch folder, write the labels of enum values, tables, views and columns with D4's keys and D6's variables, a hard-coded prefix standing in for the parameter. Audit a real `sqlc.yaml` (`rename`, `initialisms`, enum `overrides`), its views (materialized ones included) and its SQL comments against D7–D9 | M | [ADR 0002](adr/0002-spike-s1-labels.md) with the comparison: the key set equals the expected keys, every one, and the variables match. **Kill criterion:** if a key can't be matched in jq, a producer program writes the labels, and ADR 0001 is amended |
 | ☑ | M1.2 | A fixture: a public toy schema ([`testdata/shop/`](../testdata/README.md)) and the request sqlc v1.29.0 makes from it, committed under an explicit name. It covers what D4 and D9 name: duplicate, empty and punctuation-only enum values, a value that gives the same name as a numbered duplicate, an initialism in a type and in a value, digits, a view, comments (one only white space), a prefix, and no enums at all in a second fixture | S | A CI job regenerates the request with sqlc pinned at v1.29.0 (a `tool` in a nested module) and fails if it changed. sqlc needs no cgo, so the job runs on all three OSes |
 | ☑ | M1.3 | **In genx: parameters for a generator** (on genx's list of what's "not in this version"). An interface amendment: the metafile declares parameters with defaults, a `use` entry sets them, every query (`units` and `out`) reads them, an unknown parameter is an error, `genx list` shows them, and `genxtest.Render` takes them. Written with this package as its first user | M | The amendment's text approved by epistemer; implemented with e2e scripts and failure messages; merged in genx |
 | ☑ | M1.4 | In genx: tag the release that carries M1.3 (`v0.2.0`) | S | `go get` resolves it |
@@ -91,12 +91,12 @@ sqlc generate  →  models/codegen_request.json (sqlc.request/v1, foreign)
 | ☑ | M2.2 | `enums` generator | S | Golden file; the toy schema's sqlc models, the generated labels and i18n's Go compile and vet together in a nested test module; the schema without enums writes no enums file; the same refusals as `labels` |
 | ☑ | M2.3 | `i18ntest` shows a translation set on generated keys: an enum value through `Label()`, a table, a view and a column through their variables and `L10n(path)`. `Label()` is nil for a value the enum doesn't have, and right for numbered duplicates | S | Tests in the nested module |
 
-## M3 — An example and zp
+## M3 — An example and a large schema
 
 | ✓ | ID | Item | Size | Done when |
 |---|----|------|------|-----------|
 | ☑ | M3.1 | `examples/shop`: an app with sqlc, genx, i18n and models, its manifest, and `genxtest.AssertGenerated` | M | CI green on all three OSes, with sqlc as the example's own tool and `sqlc diff` as its check (sqlc needs no cgo) |
-| ☑ | M3.2 | zp, on a copy in a scratch folder: generate with models, compare keys and variables with zp's files, build zp's models package, and time a run. Measure what committing the request costs (size, diff of a one-column change) | S | Numbers and findings in the status log and ADR 0002 or 0003; friction goes to genx's friction log |
+| ☑ | M3.2 | A large schema, in a scratch folder: generate with models, compare keys and variables with the expected ones, build the models package, and time a run. Measure what committing the request costs (size, diff of a one-column change) | S | Numbers and findings in the status log and ADR 0002 or 0003; friction goes to genx's friction log |
 
 ## M4 — v0.1.0
 
@@ -108,7 +108,7 @@ sqlc generate  →  models/codegen_request.json (sqlc.request/v1, foreign)
 
 ## M5 — Listings of views (v0.2.0)
 
-What zp's view builder (`gen/view`) did, as models' own feature. The design
+A page of a view's rows, searched, filtered, sorted and counted. The design
 is [ADR 0005](adr/0005-view-listings.md).
 
 | ✓ | ID | Item | Size | Done when |
@@ -117,12 +117,12 @@ is [ADR 0005](adr/0005-view-listings.md).
 | ☑ | M5.2 | Interface amendment A2 ([§11](interface.md#a2-listings-of-views-2026-11-15-for-v020)): the `views` generator, package `listing`, refusals and limits | S | Approved by epistemer and merged into interface.md |
 | ☑ | M5.3 | Package `listing`: `Query` and `Build` | S | Unit tests of every rule of A2's §4.4 and of the SQL, on the whole CI matrix |
 | ☑ | M5.4 | The `views` generator. The shop fixture gains `_view` relations (a table among them, a column named `order`), and `gentest` moves to pgx/v5 | M | Golden files, rendered twice; each refusal has a test; the generated methods run against PostgreSQL in Linux CI (search, every `Op`, sort, paging, the total, an enum filter) |
-| ☑ | M5.5 | `examples/shop` lists a view; zp on a copy gets its 13 methods, and its models package compiles | S | CI green; the zp numbers in ADR 0004 or a new one |
+| ☑ | M5.5 | `examples/shop` lists a view; on a large schema every view gets its method, and the models package compiles | S | CI green; the numbers in ADR 0004 or a new one |
 | ☑ | M5.6 | Docs, the skill, a cross-model review, CHANGELOG and tag `v0.2.0` | S | Tag pushed |
 
 ## M6 — Interfaces for UI packages (v0.3.0)
 
-What zp's model layer got from its table and form packages becomes
+What a model layer needs from table and form packages becomes
 interfaces models owns, so neozp's UI packages depend on models and not the
 other way ([ADR 0006](adr/0006-interfaces-for-ui-packages.md)).
 
@@ -174,7 +174,7 @@ The design is [ADR 0009](adr/0009-migrations-and-seeds.md).
 ## M10 — Seeds that call the app's functions (migrate/v0.8.0)
 
 epistemer decided on 2026-12-11, locking A7, that a seed may call the app's
-own functions (neozp D18). ZaynPay is the first app that needs it.
+own functions (neozp D18).
 
 | ✓ | ID | Item | Size | Done when |
 |---|----|------|------|-----------|
@@ -213,7 +213,7 @@ amendment A10).
 
 | Risk | Likelihood / impact | Mitigation |
 |------|---------------------|------------|
-| A zp key can't be matched by a query | Low / high | S1 compares every key before the freeze, with a kill criterion |
+| A key can't be matched by a query | Low / high | S1 compares every key before the freeze, with a kill criterion |
 | The freeze comes before the generators exist | Medium / low | S1 and the fixture (M1.1, M1.2) run every naming rule before it; what M2 still finds is an amendment, as in genx |
 | genx's parameters take longer or come out different | Medium / medium | M1.3 is designed with this package as the user; the freeze waits for it |
 | sqlc changes its request between versions | Low / medium | The fixture is regenerated in CI with the pinned sqlc; the domain is `sqlc.request/v1` and a new major is a new domain |
