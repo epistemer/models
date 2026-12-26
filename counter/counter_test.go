@@ -68,7 +68,7 @@ func key(t *testing.T, name, period string) Key {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Key{Subject{"merchant", "42"}, name, p}
+	return Key{Subject{"customer", "42"}, name, p}
 }
 
 func dec(s string) decimal.Decimal { return decimal.RequireFromString(s) }
@@ -118,8 +118,8 @@ func TestAddAndGet(t *testing.T) {
 	for _, other := range []Key{
 		key(t, "payments", "2026-12-12"),
 		key(t, "payments", "2026-12"),
-		key(t, "transfers", "2026-12-11"),
-		{Subject{"merchant", "43"}, "payments", k.Period},
+		key(t, "orders", "2026-12-11"),
+		{Subject{"customer", "43"}, "payments", k.Period},
 		{Subject{"address", "42"}, "payments", k.Period},
 	} {
 		if v := get(t, pool, other); v.Count != 0 {
@@ -156,8 +156,8 @@ func TestIncompleteKey(t *testing.T) {
 	p, _ := ParsePeriod("2026-12")
 	for _, k := range []Key{
 		{Subject{"", "1"}, "n", p},
-		{Subject{"merchant", "1"}, "", p},
-		{Subject{"merchant", "1"}, "n", Period{}},
+		{Subject{"customer", "1"}, "", p},
+		{Subject{"customer", "1"}, "n", Period{}},
 	} {
 		err := in(t, pool, func(tx pgx.Tx) error {
 			if _, err := Get(ctx, tx, k); !errors.Is(err, ErrKey) {
@@ -218,7 +218,7 @@ func TestLockReturnsValuesInOrder(t *testing.T) {
 func TestLockHoldsALimit(t *testing.T) {
 	pool := db(t)
 	ctx := t.Context()
-	k := key(t, "transfers", "2026-12-11")
+	k := key(t, "orders", "2026-12-11")
 	const limit, events = 3, 12
 	var (
 		wg     sync.WaitGroup

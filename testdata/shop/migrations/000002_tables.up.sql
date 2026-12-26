@@ -14,7 +14,7 @@ CREATE TABLE shop_order (
   customer_id bigint NOT NULL REFERENCES shop_customer (id),
   status order_status NOT NULL,
   payment payment_method,
-  -- Starts with the prefix: stripped like a table name (zp does it too).
+  -- Starts with the prefix: stripped like a table name's.
   shop_ref text NOT NULL,
   address_line2 text
 );

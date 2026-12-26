@@ -48,7 +48,7 @@ func TestColumns(t *testing.T) {
 		if v := tc.col.Get(full); v.Null || !tc.ok(v) {
 			t.Errorf("%s: %+v", tc.col.Name, v)
 		}
-		if tc.col.Label == nil || tc.col.Label.K() != "table.shop_kinds_view.KindsView_"+zp(tc.col.Name) {
+		if tc.col.Label == nil || tc.col.Label.K() != "table.shop_kinds_view.KindsView_"+pascal(tc.col.Name) {
 			t.Errorf("%s: label %v", tc.col.Name, tc.col.Label)
 		}
 	}
@@ -112,7 +112,7 @@ func TestManyColumns(t *testing.T) {
 	}
 }
 
-func zp(name string) string {
+func pascal(name string) string {
 	b := []byte(name)
 	b[0] -= 'a' - 'A'
 	return string(b)
