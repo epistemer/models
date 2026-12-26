@@ -87,8 +87,15 @@ create view partition_view as
         pg_total_relation_size(c.oid)::bigint as size_bytes,
         coalesce(s.spcname, 'pg_default')::text as tablespace
     from partitions p
-    join pg_class c on c.oid = to_regclass(quote_ident(p.name))
-    left join pg_tablespace s on s.oid = c.reltablespace;
+    join pg_catalog.pg_class c on c.oid = to_regclass(quote_ident(p.name))
+    left join pg_catalog.pg_tablespace s on s.oid = c.reltablespace;
+
+comment on view partition_view is 'Partitions';
+comment on column partition_view.parent is 'Table';
+comment on column partition_view.from_day is 'From';
+comment on column partition_view.until_day is 'Until';
+comment on column partition_view.row_count is 'Rows, about';
+comment on column partition_view.size_bytes is 'Size in bytes, with indexes';
 `
 
 // SchemaDown undoes Schema, for the down migration beside it.

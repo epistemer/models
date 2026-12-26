@@ -15,6 +15,7 @@ var _ column.Kind // the import stays when no view has a column of a kind
 type Listings interface {
 	ListShopOrderListView(ctx context.Context, src listing.Source) ([]ShopOrderListView, int64, error)
 	ListShopCustomerListView(ctx context.Context, src listing.Source) ([]ShopCustomerListView, int64, error)
+	ListPartitionView(ctx context.Context, src listing.Source) ([]PartitionView, int64, error)
 }
 
 var _ Listings = (*Queries)(nil)
@@ -135,6 +136,74 @@ func (q *Queries) ListShopCustomerListView(ctx context.Context, src listing.Sour
 	return items, total, nil
 }
 
+// ListPartitionView returns the rows of partition_view
+// that src selects, and how many rows its search and filters match (-1 when
+// the query sets NoTotal).
+func (q *Queries) ListPartitionView(ctx context.Context, src listing.Source) ([]PartitionView, int64, error) {
+	if src == nil {
+		panic("models: ListPartitionView: src is nil")
+	}
+	lq := src.ListingQuery()
+	rowsSQL, countSQL, args, err := listing.Build(lq, "partition_view", []string{
+		"name",
+		"parent",
+		"from_day",
+		"until_day",
+		"state",
+		"closed_at",
+		"row_count",
+		"size_bytes",
+		"tablespace",
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := q.db.Query(ctx, rowsSQL, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var items []PartitionView
+	for rows.Next() {
+		var i PartitionView
+		if err := rows.Scan(
+			&i.Name,
+			&i.Parent,
+			&i.FromDay,
+			&i.UntilDay,
+			&i.State,
+			&i.ClosedAt,
+			&i.RowCount,
+			&i.SizeBytes,
+			&i.Tablespace,
+		); err != nil {
+			return nil, 0, err
+		}
+		items = append(items, i)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	// A query that doesn't want the total gets -1 (A6).
+	if lq.NoTotal {
+		return items, -1, nil
+	}
+	// The rows tell the total when they end the listing.
+	n := len(items)
+	if (lq.Limit == 0 || n < lq.Limit) && (lq.Offset == 0 || n > 0) {
+		return items, int64(lq.Offset + n), nil
+	}
+	var total int64
+	if err := q.db.QueryRow(ctx, countSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	if n > 0 && total < int64(lq.Offset+n) {
+		total = int64(lq.Offset + n)
+	}
+	return items, total, nil
+}
+
 // ShopOrderListViewColumns are shop_order_list_view's columns, for a table package (A4).
 var ShopOrderListViewColumns = struct {
 	ID       column.Column[ShopOrderListView]
@@ -206,6 +275,77 @@ var ShopCustomerListViewColumns = struct {
 	},
 }
 
+// PartitionViewColumns are partition_view's columns, for a table package (A4).
+var PartitionViewColumns = struct {
+	Name       column.Column[PartitionView]
+	Parent     column.Column[PartitionView]
+	FromDay    column.Column[PartitionView]
+	UntilDay   column.Column[PartitionView]
+	State      column.Column[PartitionView]
+	ClosedAt   column.Column[PartitionView]
+	RowCount   column.Column[PartitionView]
+	SizeBytes  column.Column[PartitionView]
+	Tablespace column.Column[PartitionView]
+}{
+	Name: column.Column[PartitionView]{
+		Name:  "name",
+		Label: L10nPartitionView_Name,
+		Kind:  column.Text,
+		Get:   column.Field(column.Text, func(r PartitionView) any { return r.Name }),
+	},
+	Parent: column.Column[PartitionView]{
+		Name:  "parent",
+		Label: L10nPartitionView_Parent,
+		Kind:  column.Text,
+		Get:   column.Field(column.Text, func(r PartitionView) any { return r.Parent }),
+	},
+	FromDay: column.Column[PartitionView]{
+		Name:  "from_day",
+		Label: L10nPartitionView_FromDay,
+		Kind:  column.Date,
+		Get:   column.Field(column.Date, func(r PartitionView) any { return r.FromDay }),
+	},
+	UntilDay: column.Column[PartitionView]{
+		Name:  "until_day",
+		Label: L10nPartitionView_UntilDay,
+		Kind:  column.Date,
+		Get:   column.Field(column.Date, func(r PartitionView) any { return r.UntilDay }),
+	},
+	State: column.Column[PartitionView]{
+		Name:    "state",
+		Label:   L10nPartitionView_State,
+		Kind:    column.Enum,
+		Options: AllPartitionStateOptions(),
+		Get: func(r PartitionView) column.Value {
+			return column.Value{Enum: r.State}
+		},
+	},
+	ClosedAt: column.Column[PartitionView]{
+		Name:  "closed_at",
+		Label: L10nPartitionView_ClosedAt,
+		Kind:  column.Time,
+		Get:   column.Field(column.Time, func(r PartitionView) any { return r.ClosedAt }),
+	},
+	RowCount: column.Column[PartitionView]{
+		Name:  "row_count",
+		Label: L10nPartitionView_RowCount,
+		Kind:  column.Integer,
+		Get:   column.Field(column.Integer, func(r PartitionView) any { return r.RowCount }),
+	},
+	SizeBytes: column.Column[PartitionView]{
+		Name:  "size_bytes",
+		Label: L10nPartitionView_SizeBytes,
+		Kind:  column.Integer,
+		Get:   column.Field(column.Integer, func(r PartitionView) any { return r.SizeBytes }),
+	},
+	Tablespace: column.Column[PartitionView]{
+		Name:  "tablespace",
+		Label: L10nPartitionView_Tablespace,
+		Kind:  column.Text,
+		Get:   column.Field(column.Text, func(r PartitionView) any { return r.Tablespace }),
+	},
+}
+
 // OrdersReportColumns are the OrdersReport query's columns, for a table package (A10).
 var OrdersReportColumns = struct {
 	Day    column.Column[OrdersReportRow]
@@ -229,5 +369,24 @@ var OrdersReportColumns = struct {
 		Label: L10nOrdersReport_Paid,
 		Kind:  column.Integer,
 		Get:   column.Field(column.Integer, func(r OrdersReportRow) any { return r.Paid }),
+	},
+}
+
+// VisitsReportColumns are the VisitsReport query's columns, for a table package (A10).
+var VisitsReportColumns = struct {
+	Page   column.Column[VisitsReportRow]
+	Visits column.Column[VisitsReportRow]
+}{
+	Page: column.Column[VisitsReportRow]{
+		Name:  "page",
+		Label: L10nVisitsReport_Page,
+		Kind:  column.Text,
+		Get:   column.Field(column.Text, func(r VisitsReportRow) any { return r.Page }),
+	},
+	Visits: column.Column[VisitsReportRow]{
+		Name:  "visits",
+		Label: L10nVisitsReport_Visits,
+		Kind:  column.Integer,
+		Get:   column.Field(column.Integer, func(r VisitsReportRow) any { return r.Visits }),
 	},
 }

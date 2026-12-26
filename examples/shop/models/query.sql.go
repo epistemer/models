@@ -46,6 +46,21 @@ func (q *Queries) AddOrder(ctx context.Context, arg AddOrderParams) error {
 	return err
 }
 
+const addVisit = `-- name: AddVisit :exec
+INSERT INTO shop_visit (day, seen_at, page)
+VALUES (($1::timestamptz AT TIME ZONE 'UTC')::date, $1::timestamptz, $2)
+`
+
+type AddVisitParams struct {
+	SeenAt time.Time
+	Page   string
+}
+
+func (q *Queries) AddVisit(ctx context.Context, arg AddVisitParams) error {
+	_, err := q.db.Exec(ctx, addVisit, arg.SeenAt, arg.Page)
+	return err
+}
+
 const listOrders = `-- name: ListOrders :many
 SELECT id, customer_id, status, placed_at FROM shop_order ORDER BY placed_at DESC
 `
@@ -106,6 +121,41 @@ func (q *Queries) OrdersReport(ctx context.Context, arg OrdersReportParams) ([]O
 	for rows.Next() {
 		var i OrdersReportRow
 		if err := rows.Scan(&i.Day, &i.Orders, &i.Paid); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const visitsReport = `-- name: VisitsReport :many
+SELECT page, count(*) AS visits FROM shop_visit
+WHERE day >= $1 AND day < $2 GROUP BY page ORDER BY visits DESC, page
+`
+
+type VisitsReportParams struct {
+	Since time.Time
+	Until time.Time
+}
+
+type VisitsReportRow struct {
+	Page   string
+	Visits int64
+}
+
+func (q *Queries) VisitsReport(ctx context.Context, arg VisitsReportParams) ([]VisitsReportRow, error) {
+	rows, err := q.db.Query(ctx, visitsReport, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VisitsReportRow
+	for rows.Next() {
+		var i VisitsReportRow
+		if err := rows.Scan(&i.Page, &i.Visits); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

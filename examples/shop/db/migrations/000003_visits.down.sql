@@ -1,0 +1,13 @@
+DROP TABLE shop_visit;
+drop view partition_view;
+drop function partition_forget(text);
+drop function partition_index_drop(regclass, text);
+drop function partition_while_open(regclass, text, text);
+drop function partition_follow(regclass, text);
+drop function dated_id_day(bigint);
+drop function dated_id(timestamptz, regclass);
+drop function dated_id_floor(date);
+drop table partition_dates;
+drop table partition_indexes;
+drop table partitions;
+drop type partition_state;

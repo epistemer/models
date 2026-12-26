@@ -100,7 +100,7 @@ func database(t *testing.T, sql string) *pgxpool.Pool {
 	cfg.ConnConfig.Database = name
 	cfg.MaxConns = 8
 	// The module sets what it needs itself: an app's sessions may be anywhere.
-	cfg.ConnConfig.RuntimeParams["timezone"] = "Africa/Cairo"
+	cfg.ConnConfig.RuntimeParams["timezone"] = "Asia/Kolkata" // half an hour off
 	cfg.ConnConfig.RuntimeParams["datestyle"] = "SQL, DMY"
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
@@ -669,6 +669,97 @@ func TestManyAtOnce(t *testing.T) {
 	wg.Wait()
 	if n := len(list(t, pool, "orders")); n != 4 {
 		t.Errorf("%d partitions", n)
+	}
+}
+
+// TestWarnings: PostgreSQL's table of locks, which every connection shares, may
+// be too small for the pool.
+func TestWarnings(t *testing.T) {
+	pool, c := database(t, shop), &clock{}
+	c.set("2026-01-10 12:00")
+	said := func(pool *pgxpool.Pool) string {
+		var b strings.Builder
+		_, err := partition.New(t.Context(), pool, nil, partition.WithClock(c), orders.With(nil), visits.With(nil),
+			partition.WithLogger(slog.New(slog.NewTextHandler(&b, &slog.HandlerOptions{Level: slog.LevelWarn}))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	if got := said(pool); got != "" {
+		t.Errorf("with 8 connections: %s", got)
+	}
+	cfg := pool.Config()
+	cfg.MaxConns = 10000
+	large, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer large.Close()
+	if got := said(large); !strings.Contains(got, "raise max_locks_per_transaction") {
+		t.Errorf("with 10,000: %q", got)
+	}
+}
+
+// TestPoolOfOne: the module never holds one connection while it asks for
+// another.
+func TestPoolOfOne(t *testing.T) {
+	pool, c := database(t, shop), &clock{}
+	cfg := pool.Config()
+	cfg.MaxConns = 1
+	one, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer one.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	c.set("2026-01-10 03:00")
+	p, err := partition.New(ctx, one, quick(), partition.WithClock(c), orders.With(monthly()), visits.With(monthly()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.set("2026-06-10 03:00")
+	if err := p.Work(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(t, pool, "orders")[0]; got != "2026-01-01 2026-02-01 closed" {
+		t.Error(got)
+	}
+}
+
+// TestQuietHours: a text that isn't quiet hours is refused, and Work says so.
+func TestQuietHours(t *testing.T) {
+	for _, bad := range []string{"", "02:00", "2-5", "02:00-25:00", "02:00 - 05:00"} {
+		if partition.ValidQuietHours(bad) == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+	pool, c, cfg := database(t, shop), &clock{}, quick()
+	c.set("2026-01-10 12:00")
+	p := open(t, pool, cfg, partition.WithClock(c), orders.With(monthly()), visits.With(monthly()))
+	closed := func(quiet, now string) bool {
+		t.Helper()
+		exec(t, pool, `update partitions set state = 'open'`)
+		cfg.quiet = quiet
+		c.set(now)
+		work(t, p)
+		return slices.ContainsFunc(list(t, pool, "orders"), func(s string) bool { return strings.HasSuffix(s, "closed") })
+	}
+	for _, q := range []struct {
+		quiet, now string
+		want       bool
+	}{
+		{"22:00-04:00", "2026-06-10 23:00", true}, {"22:00-04:00", "2026-06-11 03:59", true}, {"22:00-04:00", "2026-06-11 04:00", false},
+		{"02:00-05:00", "2026-06-11 02:00", true}, {"02:00-05:00", "2026-06-11 05:00", false}, {"00:00-00:00", "2026-06-11 12:00", true},
+	} {
+		if got := closed(q.quiet, q.now); got != q.want {
+			t.Errorf("%s at %s: closed %v", q.quiet, q.now, got)
+		}
+	}
+	cfg.quiet = "at night"
+	if err := p.Work(t.Context()); err == nil || !strings.Contains(err.Error(), `"at night" is not quiet hours`) {
+		t.Errorf("%v", err)
 	}
 }
 

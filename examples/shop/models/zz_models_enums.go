@@ -56,3 +56,45 @@ func AllOrderStatusOptions() []option.SelectOption {
 		OrderStatusCancelled,
 	}
 }
+
+// Label returns the label of t, or nil when t isn't a value of PartitionState.
+func (t PartitionState) Label() i18n.TKer {
+	switch t {
+	case PartitionStateOpen:
+		return L10nPartitionStateOpen
+	case PartitionStateClosed:
+		return L10nPartitionStateClosed
+	}
+	return nil
+}
+
+// Value returns t as a string, for option.SelectOption.
+func (t PartitionState) Value() string { return string(t) }
+
+// MarshalText returns t's value, or an error when t isn't a value of
+// PartitionState.
+func (t PartitionState) MarshalText() ([]byte, error) {
+	if t.Label() == nil {
+		return nil, fmt.Errorf("models: %q is not a value of PartitionState", string(t))
+	}
+	return []byte(t), nil
+}
+
+// UnmarshalText sets t to text, or returns an error when text isn't a
+// value of PartitionState.
+func (t *PartitionState) UnmarshalText(text []byte) error {
+	if PartitionState(text).Label() == nil {
+		return fmt.Errorf("models: %q is not a value of PartitionState", string(text))
+	}
+	*t = PartitionState(text)
+	return nil
+}
+
+// AllPartitionStateOptions returns every value of PartitionState, in the
+// schema's order, as select options.
+func AllPartitionStateOptions() []option.SelectOption {
+	return []option.SelectOption{
+		PartitionStateOpen,
+		PartitionStateClosed,
+	}
+}
