@@ -11,10 +11,9 @@ neozp's package for sqlc-generated database models.
   and the interface freeze are epistemer's.
 - Load the `genx` skill before touching a manifest, a metafile or a labels
   file, and the `i18n` and `cfgx` skills when the work uses them.
-- zp (`/home/epistemer/zp`) is private and read-only. Never run a
-  generator inside it, and keep its schema, table names and enum names out
-  of this repository, which is public. `codegen_request.json` is ignored by
-  git for that reason.
+- This repository is public: examples and tests use a toy shop, never a
+  private app's names or details. `codegen_request.json` is ignored by git
+  for that reason.
 - Every working session adds an entry to docs/status.md.
 
 ## Skills

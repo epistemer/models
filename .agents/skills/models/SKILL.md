@@ -159,10 +159,10 @@ makes `go mod tidy` fail. Run `go mod tidy -e`, then `go tool genx`, then
 | query `RevenueReport :many` (A10), its title | `table.revenue_report` | same | `L10nRevenueReport` |
 | its column `fees` | `table.revenue_report.RevenueReport_Fees` | `table.revenue_report.fees` | `L10nRevenueReport_Fees` |
 
-- `<T>`/`<C>` are zp's casing: split on `_`, upper-case the first ASCII
+- `<T>`/`<C>` have one casing: split on `_`, upper-case the first ASCII
   letter of each part. **Not sqlc's**: `customer_id` → `CustomerId`.
-- Keys are zp's, so zp's translations survive. Paths are the SQL names, for
-  generic code (an admin page) through `L10n(path)`.
+- Keys are permanent: translations live under them. Paths are the SQL
+  names, for generic code (an admin page) through `L10n(path)`.
 - English text: the trimmed SQL comment, else the name made readable
   (`Order Line`); an enum value is the value made readable (v0.5.0,
   handlers' §13.3 rule: `in_review` → `In Review`, `credit-card` →
@@ -372,7 +372,7 @@ func Migrations() fs.FS { m, _ := fs.Sub(files, "migrations"); return m }
 m, err := migrate.New(ctx, pool, db.Migrations()) // *pgxpool.Pool; creates schema_migrations
 defer m.Close()                                    // the pool stays the app's
 err = m.Up(ctx)
-err = m.Seed(ctx, demo, systemAccounts()) // in order; each once per database
+err = m.Seed(ctx, demo, starterProducts()) // in order; each once per database
 
 // A seed with no state is a package-level var: its name is written once, there.
 var demo = migrate.Seed{Name: "demo shop", Run: func(ctx context.Context, tx pgx.Tx) error {
@@ -382,25 +382,25 @@ var demo = migrate.Seed{Name: "demo shop", Run: func(ctx context.Context, tx pgx
 
 A seed may call the app's own functions (A8, `migrate/v0.8.0`), so its
 rows pass the app's rules. When the app's transaction type runs hooks after
-a commit, run them in `Ended` (`app.Wrap`, `ledger.OpenSystemAccounts` and
-`RunAfterCommit` stand for the app's own code):
+a commit, run them in `Ended` (`shop.In`, `catalog.AddStarterProducts` and
+`Committed` stand for the app's own code):
 
 ```go
-// A func, not a var: each call gets its own atx, so two Seed calls at once
+// A func, not a var: each call gets its own stx, so two Seed calls at once
 // (parallel tests on migratetest.Pool) never share a transaction's hooks.
-const systemAccountsName = "ledger system accounts"
+const starterProductsName = "starter products"
 
-func systemAccounts() migrate.Seed {
-	var atx *app.Tx
+func starterProducts() migrate.Seed {
+	var stx *shop.Tx
 	return migrate.Seed{
-		Name: systemAccountsName,
+		Name: starterProductsName,
 		Run: func(ctx context.Context, tx pgx.Tx) error {
-			atx = app.Wrap(tx)
-			return ledger.OpenSystemAccounts(ctx, atx)
+			stx = shop.In(tx)
+			return catalog.AddStarterProducts(ctx, stx)
 		},
 		Ended: func(ctx context.Context, committed bool) {
 			if committed {
-				atx.RunAfterCommit(ctx) // queue messages, write bbolt, clear caches
+				stx.Committed(ctx) // send messages, clear caches
 			}
 		},
 	}
@@ -452,7 +452,7 @@ func systemAccounts() migrate.Seed {
 - `To(ctx, 0)` empties the record; a partial `To` keeps it. Write seeds to
   be safe to run again.
 - **Not SQL only since v0.8.0:** reference data that must pass the app's
-  rules (a ledger's system accounts) may be a seed; plain reference data
+  rules (a shop's first products) may be a seed; plain reference data
   still goes in up-migrations. What lives outside PostgreSQL (auth and
   access users, groups and permissions in bbolt) isn't in the seed's
   transaction: write it from an after-commit hook in `Ended`, or seed it
@@ -476,7 +476,7 @@ func systemAccounts() migrate.Seed {
 A nested module, `github.com/epistemer/models/counter` (A9, ADR 0010), on
 pgx v5.9.2 and shopspring/decimal v1.4.0: a count and an exact sum per
 subject, name and period, read and changed in the transaction of the event
-that feeds it, for limits like "at most N transfers, or this much money,
+that feeds it, for limits like "at most N orders, or this much money,
 per day". `go get github.com/epistemer/models/counter@latest`.
 
 ```go
@@ -486,21 +486,21 @@ per day". `go get github.com/epistemer/models/counter@latest`.
 type counterName string
 
 const (
-	transfers counterName = "transfers"
-	payments  counterName = "payments"
+	orders  counterName = "orders"
+	refunds counterName = "refunds"
 )
 
-const merchant = "merchant" // the subject type
+const customer = "customer" // the subject type
 
 var cal = counter.In(cairo) // the app's zone, once; In(nil) panics
 
-func merchantKey(id string, n counterName, p counter.Period) counter.Key {
-	return counter.Key{Subject: counter.Subject{Type: merchant, ID: id}, Name: string(n), Period: p}
+func customerKey(id string, n counterName, p counter.Period) counter.Key {
+	return counter.Key{Subject: counter.Subject{Type: customer, ID: id}, Name: string(n), Period: p}
 }
 
 // In the event's transaction (a pgx.Tx):
 day, err := cal.Period(counter.Day, now) // counter.Month too
-k := merchantKey(id, transfers, day)
+k := customerKey(id, orders, day)
 v, err := counter.Lock(ctx, tx, k) // []Value in the order of keys
 if v[0].Count+1 > limit || v[0].Amount.Add(amount).GreaterThan(maxAmount) {
 	return ErrOverLimit // the app's own declared error
@@ -518,7 +518,7 @@ err = counter.Add(ctx, tx, k, 1, amount) // count and amount may be negative
   pass; `SELECT … FOR UPDATE` alone locks nothing for a counter that has
   no row yet. `Lock` creates a zero row where none exists. An app whose
   writers of the counter all take another lock first (the subject's
-  balance row) may rely on that one.
+  own row) may rely on that one.
 - **Lock order:** `Lock` sorts by subject type, subject id, name, then the
   period's text, so **a month before its days**. `Add` locks its row too:
   a transaction that adds to several counters without `Lock` adds in that

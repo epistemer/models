@@ -1,7 +1,7 @@
-# Spike S1: every zp label from sqlc's request
+# Spike S1: every label from sqlc's request
 
 A record, kept as the starting point for M2.1 and M2.2. The decision is
-[ADR 0002](../../adr/0002-spike-s1-zp-labels.md). Nothing loads the files
+[ADR 0002](../../adr/0002-spike-s1-labels.md). Nothing loads the files
 here: a metafile only counts in the directory of a Go package.
 
 | File | What it is |
@@ -11,12 +11,12 @@ here: a metafile only counts in the directory of a Go package.
 
 ## Running it again
 
-zp's schema is private, so no request is committed here. In a scratch
-folder, never in zp:
+No request is committed here; use any schema that sqlc reads. In a scratch
+folder:
 
-1. A module with zp's `schema/` and `sql/`, a package directory `gen/`
+1. A module with the schema and its queries, a package directory `gen/`
    holding these two files and a `gen.go` (`package gen`), and the
-   real prefix in `defs`.
+   schema's table prefix in `defs`.
 2. A `config/sqlc.yaml` with a `gen: go:` block (package `models`, out
    `../models`, `pgx/v5`, `emit_all_enum_values`) and a `gen: json:` block
    (out `../models`, filename `codegen_request.json`).
@@ -28,5 +28,4 @@ folder, never in zp:
    blank import).
 4. `go run github.com/epistemer/genx/cmd/genx@v0.1.0`, then `go vet ./models`,
    and compare the `key` and `var` of every label in
-   `models/zz_models.labels.json` with the `i.Key` declarations of zp's
-   `models/i18n.go` and `models/enums.go`.
+   `models/zz_models.labels.json` with the keys and variables you expect.

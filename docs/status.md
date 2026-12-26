@@ -29,7 +29,7 @@ taken for you, what's next, and what's waiting on you.
 ## 2026-12-22: columns of rows that no view has (A11)
 
 - **Landed:** `column.Of`, for tables whose rows a program works out. An app's
-  pages found it: 9 tables, each with its columns written out.
+  pages found it: tables with each column written out.
 - **Decided by you (2026-12-23):** it stays in models (O1): "Keep it in models".
   What the database holds always gets a view (O6); the interface and the skill
   say so, with an example of what must not use `Of`. O2 to O5 were decided for
@@ -189,13 +189,13 @@ after a failing `Run`, after a failing commit, skipped seeds, order), the
 interface, the ADR note, README and CHANGELOG. A failed commit's error now
 names the seed.
 
-**Checked:** ZaynPay's whole suite passes with its seed adapter moved onto
+**Checked:** an app's whole suite passes with its seeds moved onto
 `Ended`, in one `Seed` call under one lock.
 
 **Review:** not cross-family. agy isn't reachable from this cloud session;
 a Gemini review is a follow-up.
 
-**Tagged:** `migrate/v0.8.0` on the merge of #22, pushed by epistemer; it resolves through the module proxy, and ZaynPay requires it (M10.2).
+**Tagged:** `migrate/v0.8.0` on the merge of #22, pushed by epistemer; it resolves through the module proxy, and an app requires it (M10.2).
 
 **Waiting on you:** nothing.
 
@@ -255,7 +255,7 @@ draft:
 - a file is atomic;
 - `To(0)` must be `Down`;
 - an enum value can't be used in the file that adds it;
-- a throwaway schema can't isolate an extension (zp's `pg_trgm`), so tests
+- a throwaway schema can't isolate an extension (`pg_trgm`), so tests
   get a database each (about 0.14 s apiece);
 - `New` creates `schema_migrations` and holds one connection.
 
@@ -308,7 +308,7 @@ answers on the board. ADR 0008 for A5.1. **Released** as v0.5.0 (#16), checked t
 - A5.1: `column.Field`; every getter but an enum's calls it, so one views
   file serves sqlc's defaults and `emit_pointers_for_null_types` with
   overrides. `gentest/shopptr` is the shop's sqlc Go with pointers and
-  zp-shaped overrides (decimal, uuid, time.Time, time.Duration, an app's
+  overrides (decimal, uuid, time.Time, time.Duration, an app's
   int64 type). It reuses shop's generated files with the package renamed,
   and a PostgreSQL test reads the same rows through both configurations
   to identical values. `shop_kinds_view` gains `timestamptz` and
@@ -388,11 +388,11 @@ Rejected, after checking sqlc v1.29.0's mapping: `citext` and `name` as
 
 ## 2026-11-16: interfaces for UI packages (M6, v0.3.0)
 
-- **You said** (2026-11-16): moving zp onto neozp is out of neozp's scope,
-  and what zp's model layer got from its table and form packages becomes
-  interfaces models owns. The roadmap no longer plans or waits for zp's
-  move; `v1.0.0` is simply your call. Both rules are in your global
-  CLAUDE.md, and the skill's "Moving zp over" section is gone.
+- **You said** (2026-11-16): moving an existing app onto neozp is out of
+  neozp's scope, and what a model layer needs from table and form packages
+  becomes interfaces models owns. The roadmap no longer plans or waits for
+  a move; `v1.0.0` is simply your call. Both rules are in your global
+  CLAUDE.md, and the skill's section on moving an app over is gone.
 - **You decided:** `option.SelectOption` (`Value()`, `Label()`) in a new
   package; `All<Type>Options()` as a function; `List<Type>` takes a
   `listing.Source`, which `listing.Query` implements; `listing.Labeler`
@@ -417,9 +417,9 @@ Rejected, after checking sqlc v1.29.0's mapping: `citext` and `name` as
   the `views` generator ([#11](https://github.com/epistemer/models/pull/11)),
   and the example's listing, the docs and the skill (M5.5, M5.6). A new CI
   job runs the generated methods against PostgreSQL 16 on Linux.
-- **zp on a copy** (ADR 0004's addendum): its 13 views get the same 13
-  types with the same columns, in the same order, as zp's `gen/view`;
-  nothing refused; the models package compiles; warm run 1.9 s.
+- **On a large schema** (ADR 0004's addendum): every view gets its method,
+  with its columns in the view's order; nothing refused; the models package
+  compiles; warm run 1.9 s.
 - **Reviews:** 0009 by Gemini 4 Argon (Medium), about 20k tokens (a typed
   nil got past the nil check); 0010 by Argon (Medium), about 80k tokens
   (sqlc makes `oxen_view` `OxView`; a query named `Max` hid a builtin);
@@ -435,20 +435,18 @@ Rejected, after checking sqlc v1.29.0's mapping: `citext` and `name` as
   generated code couldn't compile. You can overturn them.
 - **Tagged:** `v0.2.0` on 2026-11-16, after #12 merged; it resolves
   through the module proxy.
-- **Next:** v1.0.0 still waits for zp's business code to run on models.
-  For views, zp's `view.View` must produce a `listing.Query`, which is the
-  future admin-table package's job. The backlog: `rename` and
+- **Next:** v1.0.0 still waits for an app's business code to run on models.
+  For views, a table must produce a `listing.Query`, which is the future
+  admin-table package's job. The backlog: `rename` and
   `initialisms` parameters, several requests or schemas, option types with
   the forms package, and `IN`/`IS NULL` filters if an app needs them.
 - **Waiting on you:** nothing.
 
 ## 2026-11-15: listings of views, the design (M5.1)
 
-- **Why now:** v0.1.0 finished the roadmap. zp's business code still
-  needs one thing from models before it can move: a replacement for its
-  view builder (`gen/view`, 38 files call it). The other backlog items
-  wait for a forms package or aren't needed by zp (its `sqlc.yaml` sets no
-  `rename` or `initialisms`, and it uses one schema).
+- **Why now:** v0.1.0 finished the roadmap. An app's list pages still need
+  one thing from models: a way to page, search and filter a view. The other
+  backlog items wait for a forms package or for an app that needs them.
 - **You decided** (2026-11-15): the query is models' own `listing.Query`,
   a method returns `([]T, int64, error)`, views are the relations whose
   names end in `_view`, and pgx/v5 only.
@@ -480,7 +478,7 @@ Rejected, after checking sqlc v1.29.0's mapping: `citext` and `name` as
   breaks there too, so it changes no working app; listed in interface §11
   so you can overturn it.
 - **Tagged:** `v0.1.0`.
-- **Next:** v1.0.0 waits until zp's business code runs on models (the
+- **Next:** v1.0.0 waits until an app's business code runs on models (the
   roadmap's rule). The backlog: sqlc's `rename` and `initialisms` as
   parameters, several requests or schemas, option types with the forms
   package, views' query builder.
@@ -500,7 +498,7 @@ Rejected, after checking sqlc v1.29.0's mapping: `citext` and `name` as
   findings, five accepted, one in part.
 - **Next:** M4, the quickstart, the skill and `v0.1.0`.
 
-## 2026-11-14: the generators (M2), and zp on them (M3.2)
+## 2026-11-14: the generators (M2), and a large schema on them (M3.2)
 
 - **Landed:** `genx.meta.yaml` and `enums.go.tmpl` at the module root, with
   every check of interface §6. [ADR 0003](adr/0003-test-module.md): a
@@ -517,12 +515,12 @@ Rejected, after checking sqlc v1.29.0's mapping: `citext` and `name` as
   findings, three accepted. The real catch: the `L10n` check would have
   refused a table like `\u00e9l10n`, because it read letters outside ASCII the
   way `struct_name` does, not the way sqlc does.
-- **M3.2, zp on a copy** ([ADR 0004](adr/0004-zp-on-models.md)): the
-  merged generators, with zp's prefix as a parameter, give all 995 of zp's
-  keys and variables, refuse nothing, and compile. A warm run takes 1.9 s,
-  of which sqlc is 1.2 s. Committing the 5.6 MB request costs about 344 KB
-  of git objects, and a one-column change about 4 KB, so it stays
-  committed.
+- **M3.2, a large schema** ([ADR 0004](adr/0004-models-on-a-large-schema.md)):
+  the merged generators, with the table prefix as a parameter, give every
+  key and variable as expected, refuse nothing, and compile. A warm run
+  takes 1.9 s, of which sqlc is 1.2 s. Committing a request of several
+  megabytes costs about 344 KB of git objects, and a one-column change about
+  4 KB, so it stays committed.
 - **Next:** M3.1, an example app; then M4, the quickstart, the skill and
   `v0.1.0`.
 - **Waiting on you:** nothing.
@@ -598,16 +596,16 @@ Rejected, after checking sqlc v1.29.0's mapping: `citext` and `name` as
     biggest changes: uniqueness checks on every key, path and variable,
     the fixture moved before the freeze, and S1 widened to every label.
 - **Decided by you (2026-11-14), each as recommended:** parameters in genx
-  `use` entries (D2); zp's keys exactly, and `L10n` variables (D4, D6);
+  `use` entries (D2); the keys' form, and `L10n` variables (D4, D6);
   `Label() i18n.TKer` as the only enum method (D10); enums and labels in
   `v0.1.0`, the view builder later (D13).
 - **Decided for you:** everything else in ADR 0001: paths are the names in
   SQL (D5); comments are the English text (D7); one schema and one request
   (D8); sqlc's naming defaults only (D9); the root package holds only the
   metafile (D11); the request is committed (D12).
-- **M1.1, spike S1** ([ADR 0002](adr/0002-spike-s1-zp-labels.md), PR #2):
-  on a copy of zp's schema in a scratch folder, all 995 of zp's keys and
-  every variable came out of the spike's trivial generators, and the
+- **M1.1, spike S1** ([ADR 0002](adr/0002-spike-s1-labels.md), PR #2):
+  on a large schema in a scratch folder, every key and every variable came
+  out of the spike's trivial generators, and the
   `Label()` methods compile with sqlc's models and i18n's Go. Review 0002
   by Gemini 3.8 Flash (High), about 247k tokens: seven findings, five
   accepted. One corrected me: every variable starts with `L10n`, so only
@@ -632,12 +630,13 @@ another session can start the package.
 - **Landed:**
   - The module, the MIT license, and CI with the same 12 jobs as cfgx, i18n
     and genx.
-  - [brief.md](brief.md): what the package is for, what zp does today, what
+  - [brief.md](brief.md): what the package is for, what an app needs, what
     is proven, what is already decided, and eight open questions, each with
     a default.
   - [spikes/s4](spikes/s4/README.md): the two trivial generators of genx's
     spike S4, rebuilt and checked again with genx `v0.1.0`. `enums`
-    reproduces zp's `enums.go` exactly; `enum-labels` writes its 112 labels.
+    gives the same Go as a hand-written generator did; `enum-labels` writes a
+    label per value.
   - On GitHub, merged branches are deleted automatically.
 - **Decided for you:** nothing. The brief's defaults are suggestions.
 - **Next:** the first working session. The brief's §7 has the order the
