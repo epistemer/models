@@ -1,7 +1,8 @@
 # partition: big tables by month, and old months out of the way (design)
 
-> Status: a draft for epistemer's lock. Nothing is built. The module would be
-> `github.com/epistemer/models/partition`. The choices to make are in §11.
+> Status: **locked by epistemer on 2026-12-26** ("Yes, lock it"), choice by choice (§11).
+> The module is `github.com/epistemer/models/partition`. The first half, making and
+> closing partitions, is built first; what waits for the second half is marked *later*.
 
 epistemer asked on 2026-12-26 for "efficient partitioning and archiving
 strategies", then how far the dates can be admin settings, and which package
@@ -387,8 +388,10 @@ table becomes the first partition, from the beginning to today.
 4. While the app runs: validate the foreign keys (0.2 s).
 
 Tried on a table with a million wide rows and 23 indexes, 18 of them taken over; and before on 3 million narrow ones,
-0.09 s. Nothing in step 3 reads the rows, so more of them shouldn't make it longer. **Views were not in the trial:** a
-view follows the table that was renamed, so each must be made again in step 3.
+0.09 s. Nothing in step 3 reads the rows, so more of them shouldn't make it longer. **The views** follow the table
+that was renamed, so each one that reads it is made again in step 3 with `create or replace view` and its own
+definition, read before the renaming (`pg_get_viewdef`). In a third trial, 26 views, 7 foreign keys that point here and
+18 indexes went over in one transaction of 0.1 s, with a million rows, and the views gave the same rows after it.
 
 The old rows stay in one large partition that can close, and leaves only as a whole. That is the one thing lost by
 waiting.
@@ -424,17 +427,17 @@ documentation says the same of the locks. The exported rows were made up and muc
 | **Partitions by day** | §7 |
 | **Another database for old months**, read through a foreign table | A second server to run and back up, for rows that are hardly read |
 
-## 11. For epistemer to decide
+## 11. Decided by epistemer (2026-12-26)
 
-1. **The home:** `models/partition`, a nested module with `partitionschema` and `partitiontest`,
-   and a fifth generator, `tables`, with the package `table`, in the root. *My pick: yes.*
-   Without the generator the table's name is a string in `Declare`, checked only when tests run.
-2. **The migration is the declaration** (§4), and Go holds only `MayLeave` and the settings. *My pick: yes.*
-3. **Dated ids** (§2) for tables that others refer to. Ids get 16 digits. *My pick: yes.*
-4. **A closed month still takes a late change** (§5), where "read only" was proposed. *My pick: yes.*
-5. **The order of building:** first opening, closing and `AtMost`; leaving and coming back only once an app has a
-   table that needs it. *My pick: that order.* The second half is more than half of the work, and `never`
-   is where it starts.
+1. **The home:** `models/partition`, a nested module with `partitionschema` and `partitiontest`. The tables' names
+   come from "A generator of its own" (`tables`, with the package `table`, in the root), and not from `views`, which was
+   the other way offered.
+2. **The migration is the declaration** (§4), and Go holds only what SQL can't say and the settings. "Yes, next one"
+3. **Dated ids** (§2) for tables that others refer to. "Yes, next one"
+4. **A closed month still takes a late change** (§5). "Yes, next one"
+5. **The order of building:** first opening, closing and `AtMost`; leaving and coming back later. "Yes, last one"
+
+And the whole: "Yes, lock it".
 
 **Other packages** need no new public call. jobs runs `Work`, on a runner of its own, since one
 that proves a month would hold up the others. files' `Put` and `Open` are enough, with
