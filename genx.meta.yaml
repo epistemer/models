@@ -536,6 +536,42 @@ defs: |
          names: [$m.enums[] | {enum: "\($m.schema).\(.name)", array: "\($m.schema)._\(.name)"}]}
     end;
 
+  # The names a tables file uses that a query's constant could hide: the
+  # package it imports.
+  def tables_names: ["table"];
+
+  # table_names($m): what the tables file declares (§4.4), with the checks of
+  # §6 that are tables' own: each relation's name, and its variable, which is
+  # sqlc's type for the relation and "Table". The input is the request;
+  # $m is model($p).
+  def table_names($m):
+    .catalog as $c
+    | [$c.schemas[] | select(.name == $c.default_schema)][0] as $s
+    | [$s.tables[]? | .rel.name] as $rels
+    | if ($rels | length) == 0 then empty
+      else
+        ([.queries[]? | .name | {name: ., const: ((.[0:1] | ascii_downcase) + .[1:])}
+          | select(.const | IN(tables_names[]))][0]) as $q
+        | if $q != null
+          then error("models: query \($q.name | tojson) gives sqlc the constant \($q.const | tojson), which hides a name the tables file uses")
+          else . end
+        | [.queries[]? | .name] as $queries
+        | [$rels[]
+           | . as $t
+           | if test("[^\\x20-\\x7E]") or struct_name == ""
+             then error("models: table \($t | tojson): sqlc's Go name for it can't be derived")
+             else {name: $t, var: "\(singular | struct_name)Table"} end] as $tables
+        | ([$tables[] | .var as $v
+            | select(IN($v; $rels[] | singular | struct_name) or ($s | set_taken($v; $queries)))][0]) as $d
+        | if $d != null
+          then error("models: table \($d.name | tojson): its name's variable \($d.var | tojson) is already a query's, a relation's or an enum's Go name")
+          else . end
+        | ([$tables | group_by(.var)[] | select(length > 1)][0]) as $twin
+        | if $twin != null
+          then error("models: tables \($twin[0].name | tojson) and \($twin[1].name | tojson) both give the variable \($twin[0].var | tojson)")
+          else {tables: $tables} end
+    end;
+
   # requests: the one request, if any (§6: never two).
   def request:
     .["sqlc.request/v1"] as $r
@@ -591,3 +627,15 @@ generators:
       | {package: $p.pkg, dir: $p.dir, example: .example, names: .names}
     out: '"\(.dir)/zz_\(.package)_pgx.go"'
     template: pgx.go.tmpl
+
+  tables:
+    doc: a table.Name for every table and view of sqlc's default schema, <Type>Table, for packages that work on whole tables
+    needs: [sqlc.request/v1]
+    units: |
+      params as $p
+      | request
+      | model($p) as $m
+      | table_names($m)
+      | {package: $p.pkg, dir: $p.dir, tables}
+    out: '"\(.dir)/zz_\(.package)_tables.go"'
+    template: tables.go.tmpl

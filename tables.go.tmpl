@@ -1,0 +1,12 @@
+// Code generated from sqlc's request by github.com/epistemer/models. DO NOT EDIT.
+
+package {{.package}}
+
+import "github.com/epistemer/models/table"
+
+// The names of the schema's tables and views.
+var (
+{{- range .tables}}
+	{{.var}} = table.Of({{printf "%q" .name}})
+{{- end}}
+)
