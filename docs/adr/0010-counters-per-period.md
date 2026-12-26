@@ -10,7 +10,7 @@
 ## Context
 
 [neozp#26](https://github.com/epistemer/neozp/issues/26): limits such as
-"at most N transfers, or this much money, per day" or "per calendar month"
+"at most N orders, or this much money, per day" or "per calendar month"
 need a count and a sum for each subject and period, read and changed in the
 same PostgreSQL transaction as the event that feeds them. Otherwise two
 events at once can both pass a limit, and an event that rolls back still
@@ -24,10 +24,8 @@ counts. No neozp package offers this. The issue asks for:
 - guidance, or a helper, for the lock that makes a check against a limit
   safe.
 
-The first app that needs it keeps stand-in code of its own: a table
-`counters` keyed by subject, name and period text, with `Get` and an
-upserting `Add`. It reads counters from four places, writes them from five,
-and takes events back in a past period.
+An event can also be taken back later, when its period is already past, so
+`Add` takes negative figures and any period.
 
 jobs (neozp D15) and the audit trail (neozp ADR 0003) set the pattern for
 work in the app's transaction: the caller passes its `pgx.Tx`, and the
@@ -48,11 +46,11 @@ models runs (neozp D17).
   fourteenth repository. Moving later is a new import path for apps, which
   is cheap while one app uses it.
 
-**C2. The amount's type.** *`shopspring/decimal`* (taken): exact, widely
-used, and what epistemer's apps already use for money. *`pgtype.Numeric`*
-has no arithmetic. *int64 minor units* fits one currency's app but not the
-issue's "exact decimals". The column is `numeric`; the package reads it as
-text and writes it as text cast to `numeric`, so no pgx codec is needed.
+**C2. The amount's type.** *`shopspring/decimal`* (taken): exact and widely
+used. *`pgtype.Numeric`* has no arithmetic. *int64 minor units* fits one
+currency's app but not the issue's "exact decimals". The column is `numeric`;
+the package reads it as text and writes it as text cast to `numeric`, so no
+pgx codec is needed.
 
 **C3. Ids as text** (taken), as the audit trail's: one table serves apps
 with bigint ids and apps with string ids.

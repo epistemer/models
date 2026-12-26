@@ -271,15 +271,15 @@ app that doesn't switch `views` on.
 - `examples/shop` lists a view; the generated methods are tested against
   PostgreSQL in CI.
 
-Checked against a copy of zp: its 13 views get the same 13 types, with the
-same columns in the same order as zp's `gen/view` (ADR 0004).
+Checked on a large schema: every view gets its method, with its columns in
+the view's order (ADR 0004).
 
 ## v0.1.0 (2026-11-14)
 
 The first release, against the interface locked on 2026-11-14.
 
 - **`labels`**: a `labels/v1` file with a label for every enum value, table,
-  view and column of sqlc's default schema: zp's keys, SQL names as paths,
+  view and column of sqlc's default schema: permanent keys, SQL names as paths,
   `L10n` variables, and the SQL comment or the readable name as English
   text.
 - **`enums`**: `Label() i18n.TKer` on every enum type sqlc declares.
@@ -291,8 +291,8 @@ The first release, against the interface locked on 2026-11-14.
 - `examples/shop`; the generators' tests in the nested module `gentest`;
   sqlc fixtures regenerated in CI on three OSes.
 
-Checked against a copy of zp's schema: all 995 of zp's keys and variables
-come out equal (ADR 0004).
+Checked on a large schema: every key and variable comes out as expected
+(ADR 0004).
 
 Requires genx `v0.2.0` or later, i18n `v0.2.0` or later, and sqlc requests
 of `v1.29.0`'s shape.

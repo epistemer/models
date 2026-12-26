@@ -3,7 +3,7 @@
 > Status: **locked by epistemer on 2026-11-14** (roadmap M1.5). Any change
 > needs an amendment, recorded in §11 (A1–A12). This document covers what
 > an app writes and what it gets back; why it is so is in
-> [ADR 0001](adr/0001-models-on-sqlc.md), [ADR 0002](adr/0002-spike-s1-zp-labels.md)
+> [ADR 0001](adr/0001-models-on-sqlc.md), [ADR 0002](adr/0002-spike-s1-labels.md)
 > and, for `views`, [ADR 0005](adr/0005-view-listings.md),
 > [ADR 0007](adr/0007-column-sets-for-views.md),
 > [ADR 0008](adr/0008-column-sets-read-any-field.md) and
@@ -16,7 +16,7 @@
 | D1 | What it is | Four trivial generators (genx) over sqlc's codegen request, and three runtime packages: `listing`, for the code `views` generates (A2), `option` (A3) and `column` (A4). No program |
 | D2 | App's choices | genx parameters (genx amendment A4): `dir`, `package`, `table_prefix` (§3) |
 | D3 | Generators | `labels` writes a `labels/v1` file; `enums` writes `Label()`, `Value()` and `All<Type>Options()` for every enum type (A3); `views` writes a `List<Type>` method and a column set for every relation whose name ends in `_view` (§4), and a column set for every `:many` query whose name ends in `Report` (A10); `pgx` writes `RegisterTypes` (A5) |
-| D4 | Keys | zp's: `enum.<enum>.<value>`, `table.<table>`, `table.<table>.<T>_<C>` (§5.2); a report has a table's, under its query's name in snake case (A10) |
+| D4 | Keys | `enum.<enum>.<value>`, `table.<table>`, `table.<table>.<T>_<C>` (§5.2); a report has a table's, under its query's name in snake case (A10) |
 | D5 | Paths | The names in SQL: `enum.<enum>.<value>`, `table.<table>`, `table.<table>.<column>` (§5.2) |
 | D6 | Variables | `L10n<Const>` for an enum value (`<Const>` is sqlc's constant), `L10n<T>` and `L10n<T>_<C>` for tables and columns (§5.2) |
 | D7 | English text | The SQL comment, else the name made readable; an enum value made readable (A5, §5.3) |
@@ -822,7 +822,7 @@ func (s Status) Current() bool
 func (m *Migrator) Seed(ctx context.Context, seeds ...Seed) error
 
 // Seed is data an environment adds once: demo rows, a first organiser,
-// the accounts a ledger opens. Run may use the app's sqlc queries (a
+// a shop's first products. Run may use the app's sqlc queries (a
 // pgx.Tx is their DBTX) or call the app's own functions over tx, so the
 // data passes the app's rules. (M3, A8)
 type Seed struct {
@@ -973,10 +973,10 @@ models' root module doesn't import it. Why it is so is
 // Schema creates the table counters; the app copies it into a migration.
 const Schema string
 
-type Subject struct{ Type, ID string } // "merchant" and "42"
+type Subject struct{ Type, ID string } // "customer" and "42"
 type Key struct {
 	Subject Subject
-	Name    string // "payments"
+	Name    string // "orders"
 	Period  Period
 }
 type Value struct {
@@ -1028,7 +1028,7 @@ var (
   returns and calls `Add`. Two transactions can't then both pass on the old
   figure. A `SELECT … FOR UPDATE` alone locks nothing for a counter that
   was never fed. An app whose writers of a counter all take another lock
-  first (the subject's balance row, say) may rely on that one.
+  first (the subject's own row, say) may rely on that one.
 - **Ids are text**, and an empty subject id is allowed (the app's own
   settings); an empty subject type or name is refused (`ErrKey`).
 - The table refuses a period that isn't `YYYY-MM` or `YYYY-MM-DD`.
@@ -1043,7 +1043,7 @@ var (
 | Function | Does | Example |
 |----------|------|---------|
 | `strip(s)` | Removes `table_prefix` from the front of `s`, if `s` starts with it | `app_order_line` → `order_line` |
-| `zpPascal(s)` | Splits `s` on `_`, drops empty parts, upper-cases the first character of each part if it is an ASCII letter, and joins them | `order_line` → `OrderLine`, `user_id` → `UserId`, `2fa` → `2fa` |
+| `asciiPascal(s)` | Splits `s` on `_`, drops empty parts, upper-cases the first character of each part if it is an ASCII letter, and joins them | `order_line` → `OrderLine`, `user_id` → `UserId`, `2fa` → `2fa` |
 | `readable(s)` | The same split, joined with spaces | `order_line` → `Order Line` |
 | `snake(q)` | A query's name in snake case (A10): `_` between a lower-case letter or a digit and a capital, and before the last capital of a run that a lower-case letter follows; then all in lower case | `RevenueReport` → `revenue_report`, `HTTPTop10FeesReport` → `http_top10_fees_report` |
 | `readableValue(v)` | For an enum value (A5): split at `.`, `_`, `-` and where lower case turns to upper, as handlers' §13.3; each word's first ASCII letter upper-cased; joined with spaces; `v` itself when no word is left | `in_review` → `In Review`, `userID` → `User ID`, `!!` → `!!` |
@@ -1069,7 +1069,7 @@ the duplicate variable (§6).
 | Its column `c` | `table.<t>.<T>_<C>` | `table.<t>.<c>` | `L10n<T>_<C>` |
 | Report `q` (A10), and its column `c` | a table's and its column's, with `snake(q)` as `<t>` | the same | the same |
 
-where `<T>` is `zpPascal(strip(t))` and `<C>` is `zpPascal(strip(c))`. A
+where `<T>` is `asciiPascal(strip(t))` and `<C>` is `asciiPascal(strip(c))`. A
 report's column `c` is the name it has in the query's result. Every column
 has a label, one the set leaves out too, as a view's has.
 `<e>`, `<v>`, `<t>` and `<c>` are the names in SQL, unchanged. Examples,
@@ -1083,8 +1083,8 @@ with `table_prefix: app_`:
 | the query `RevenueReport` (A10) | `table.revenue_report` | same | `L10nRevenueReport` |
 | its column `fees` | `table.revenue_report.RevenueReport_Fees` | `table.revenue_report.fees` | `L10nRevenueReport_Fees` |
 
-`zpPascal` isn't sqlc's naming: `customer_id` gives `CustomerId` where
-sqlc's field is `CustomerID`. It is what zp's keys were made with. The
+`asciiPascal` isn't sqlc's naming: `customer_id` gives `CustomerId` where
+sqlc's field is `CustomerID`, so no option of sqlc's changes a key. The
 fixture ([testdata](../testdata/README.md)) covers every rule.
 
 ### 5.3 English text
@@ -1177,7 +1177,7 @@ Made by every generator, like the shared cases above it (A3):
 |------|-----------------|
 | An enum whose `All<Type>Options` is another enum's Go type or one of sqlc's enum constants | `models: enum "x" gives the function "AllXOptions", which is enum "all_x_options"'s Go type` |
 
-Where zp's casing also collides (`user_1` and `user1`), the shared refusal
+Where `asciiPascal` also collides (`user_1` and `user1`), the shared refusal
 of two labels with one key or variable stops the run first.
 
 genx itself refuses an unknown parameter, a value of the wrong JSON type
@@ -1284,8 +1284,8 @@ refusal of a query constant covers every name the file uses, not only
 ### A3. Interfaces for UI packages (2026-11-16, for v0.3.0)
 
 Decided by epistemer on 2026-11-16; the design is
-[ADR 0006](adr/0006-interfaces-for-ui-packages.md). What zp's model layer
-got from its table and form packages is now an interface models owns:
+[ADR 0006](adr/0006-interfaces-for-ui-packages.md). What a model
+layer needs from table and form packages is now an interface models owns:
 package `option` with `SelectOption` (§4.5); `Value()` and
 `All<Type>Options()` on every enum type (§4.2); `listing.Source`, which
 `List<Type>` now takes, and `listing.Labeler` (§4.3, §4.4); with one
@@ -1620,8 +1620,8 @@ change is the package's call), and epistemer can overturn it:
   after a commit wraps the `pgx.Tx` in `Run` and runs the hooks in
   `Ended` (§4.8).
 - **ADR 0009 D5 changes**: seeds are no longer "SQL only". Reference data
-  that must pass the app's rules, such as the system accounts a ledger
-  opens, may be a seed; plain reference data still belongs in an
+  that must pass the app's rules, such as a shop's first products, may be
+  a seed; plain reference data still belongs in an
   up-migration.
 - A failed commit's error now names the seed, as a failing `Run`'s does.
 
@@ -1702,7 +1702,7 @@ Decided by epistemer on 2026-12-23, on whether it belongs here or in ui's
 `tables` (O1): "Keep it in models".
 
 A view's columns are generated. Some tables show rows that no table keeps: the
-steps a price was worked out by, two versions compared, what a provider
+steps a price was worked out by, two versions compared, what a supplier
 answered to an import. Until now each of their columns was a `Column` literal
 of five lines, whose kind was written twice (in `Kind` and in `Field`).
 
