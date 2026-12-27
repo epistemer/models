@@ -10,16 +10,16 @@
 ## Context
 
 neozp D12 R3 (2026-11-30) left migrations with the app, run by
-golang-migrate as zp does. On 2026-12-11 epistemer moved them into models,
-with seeds. What an app has today:
+golang-migrate. On 2026-12-11 epistemer moved them into models, with seeds.
+What an app has today:
 
 - **Confab** keeps one `db/schema.sql`. sqlc reads it, and a `migrate`
   command runs it once on an empty database, so a live database can't
   change. A `seed` command writes the organiser's password and an access
   group through auth and access (in bbolt), sets up messages, and writes
   the demo programme's rows through the app's store.
-- **zp** keeps 110 golang-migrate files in `schema/`, used by sqlc as its
-  schema and by golang-migrate in a `migrate` command.
+- **An app on golang-migrate** keeps a directory of its files, which sqlc
+  can read as its schema, and writes its own `migrate` command.
 
 Facts checked for this record:
 
@@ -47,7 +47,7 @@ Facts checked for this record:
 | A file whose third statement fails | The whole file rolls back (PostgreSQL runs it as one implicit transaction). The database is dirty at that version, and `Migrate` and `Down` refuse it until `Force` |
 | `Migrate(0)` | "no migration found for version 0"; `Down` undoes all, after which `Version` reports none |
 | `ALTER TYPE … ADD VALUE 'b'` and an insert of `'b'` in one file | Refused: "unsafe use of new value" (55P04) |
-| `CREATE EXTENSION IF NOT EXISTS pg_trgm` in two throwaway schemas | The extension lives in the first schema; the second fails with "operator class gin_trgm_ops does not exist". zp's migrations create `pg_trgm` |
+| `CREATE EXTENSION IF NOT EXISTS pg_trgm` in two throwaway schemas | The extension lives in the first schema; the second fails with "operator class gin_trgm_ops does not exist". |
 | Eight `CREATE DATABASE` in parallel | 1.1 s in all; dropping them 0.6 s |
 - models' root module requires only i18n, and every app that uses
   `option`, `listing` or `column` takes it.
@@ -84,12 +84,12 @@ on a database whose migrations are current and clean.
   which versions it with the schema. Seeds are for what an environment
   adds: demo data, a first organiser's row.
 
-*Amended by A8 (2026-12-11):* epistemer decided, when locking A7, that a
-seed may call the app's own functions, not only SQL (neozp D18). `Run`
-hands the `pgx.Tx` to them, and the optional `Seed.Ended` runs the app's
-after-commit hooks. Reference data that must pass the app's rules, such as
-a ledger's system accounts, may be a seed. Seeding auth, access or
-messages through models stays out: models imports none of them.
+*Amended by A8 (2026-12-11):* epistemer decided, when locking A7, that a seed
+may call the app's own functions, not only SQL (neozp D18). `Run` hands the
+`pgx.Tx` to them, and the optional `Seed.Ended` runs the app's after-commit
+hooks. Reference data that must pass the app's rules, such as a shop's first
+products, may be a seed. Seeding auth, access or messages through models stays
+out: models imports none of them.
 
 **D6. A test kit, `migrate/migratetest`** (proposed in A7):
 - a database per test with every migration applied, dropped at cleanup.

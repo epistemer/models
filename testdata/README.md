@@ -1,8 +1,7 @@
 # Fixtures
 
 sqlc's codegen requests for two public toy schemas (roadmap M1.2). The
-generators' tests read them as `sqlc.request/v1` files; nothing here comes
-from zp.
+generators' tests read them as `sqlc.request/v1` files.
 
 | Directory | Schema | Request |
 |-----------|--------|---------|
@@ -52,7 +51,7 @@ Table rows give the label's key, variable, path or text, as named.
 | The prefix on tables | `shop_order_line` | key `table.shop_order_line`, variable `L10nOrderLine`, text `Order Line` |
 | The prefix on a column | `shop_order.shop_ref` | key `table.shop_order.Order_Ref`, path `table.shop_order.shop_ref` |
 | No prefix | `audit_log` | `L10nAuditLog`, `Audit Log` |
-| zp's casing, not sqlc's | `shop_order.customer_id` | key `table.shop_order.Order_CustomerId`, variable `L10nOrder_CustomerId` (sqlc's field is `CustomerID`) |
+| models' casing, not sqlc's | `shop_order.customer_id` | key `table.shop_order.Order_CustomerId`, variable `L10nOrder_CustomerId` (sqlc's field is `CustomerID`) |
 | A table comment | `shop_customer` | text `Customer` |
 | A column comment with spaces around it | `shop_customer.email` | text `Where receipts go` |
 | A comment of white space only | `shop_order.shop_ref` | text `Ref` |

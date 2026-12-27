@@ -16,7 +16,7 @@ defaults and `sql_package: pgx/v5`: `r.Note.Valid`, `r.Note.String`,
 compile. A4 documented that as a limit (interface §7), and Confab followed
 it, converting every nullable column by hand both ways (`internal/pg`).
 
-epistemer decided on 2026-11-24 that column sets support zp's sqlc setup:
+epistemer decided on 2026-11-24 that column sets support sqlc's Go options:
 pointers for null types, and overrides (`numeric` to `decimal.Decimal`,
 `timestamptz` to `time.Time`, `interval` to `time.Duration`, and an
 app's own types), each with a pointer when nullable.
@@ -29,7 +29,7 @@ them must be the same file, and that file must compile against either.
 A spike on 2026-11-24 (sqlc v1.29.0, one view of every kind, nullable and
 not) gave these field types:
 
-| SQL | Defaults | Pointers and zp-shaped overrides |
+| SQL | Defaults | Pointers and overrides |
 |---|---|---|
 | `text` null | `pgtype.Text` | `*string` |
 | `int4` null, `int2` null | `pgtype.Int4`, `pgtype.Int2` | `*int32`, `*int16` |

@@ -9,24 +9,23 @@
 
 ## Context
 
-epistemer's rule (2026-11-16): whatever zp's model layer got from a UI
+epistemer's rule (2026-11-16): whatever a model layer needs from a UI
 package (tables, forms) is, in neozp, an interface that models owns. The
 UI package implements or consumes it later, so the dependency points from
-the UI to models, never the other way. Moving zp onto neozp is out of
-neozp's scope; zp's code is only a record of what was needed.
+the UI to models, never the other way. Moving an existing app onto neozp is
+out of neozp's scope.
 
-From zp's code, its model layer depended on UI packages in three places:
+A model layer meets UI packages in three places:
 
-- `types.SelectOption` (`Value_()`, `Label_()`): zp's enums implemented it,
-  `All<Type>Options` listed them, and zp's form select input and table
-  enum columns consumed it.
-- `Builder`: the interface, declared in zp's models package, through which
-  zp's table (`view.View`) shaped a view's query. models v0.2.0 took a
-  `listing.Query` value instead (ADR 0005, D1).
-- A link column's `Labeler func(id string) (string, bool)`: when a table
-  was filtered by a link column, zp's table turned the chosen id from the
-  URL into the text its filter form showed. Rows never needed it: every zp
-  view joins the linked table and selects the text itself.
+- An enum's values as a select's options: a value and its label. A form's
+  select input and a table's enum column both consume them.
+- The query of a view, which a table shapes with its search, filters and
+  sorting. models v0.2.0 takes a `listing.Query` value for it (ADR 0005,
+  D1).
+- The text of a chosen id: when a table is filtered by a link column, its
+  filter form shows the linked row's name, and the URL holds only the id.
+  Rows don't need it: a view joins the linked table and selects the text
+  itself.
 
 Checked on sqlc v1.29.0: sqlc declares `Value() (driver.Value, error)` on
 `Null<Type>` only, with either driver; the enum type itself has `Scan`,

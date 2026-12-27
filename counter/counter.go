@@ -2,7 +2,7 @@
 // in the app's PostgreSQL database, read and changed in the transaction of
 // the event that feeds it (amendment A9, ADR 0010).
 //
-// A limit such as "at most N transfers, or this much money, per day" needs
+// A limit such as "at most N orders, or this much money, per day" needs
 // both figures for the current period. Because Add runs in the caller's
 // transaction, an event that rolls back never counts. To check a limit
 // safely when two events arrive together, take the counter's lock first:
@@ -17,7 +17,7 @@
 // and both add. A plain SELECT ... FOR UPDATE isn't enough on its own: a
 // counter that was never fed has no row to lock. An app that already holds
 // another lock that every writer of the counter takes, such as the row of
-// the subject's balance, may rely on that one instead.
+// the subject itself, may rely on that one instead.
 package counter
 
 import (
@@ -45,14 +45,14 @@ const Schema = `create table counters (
 );
 `
 
-// Subject is what a counter counts for: "merchant" and "42". Ids are text,
+// Subject is what a counter counts for: "customer" and "42". Ids are text,
 // so an app with bigint ids and one with string ids share the table.
 type Subject struct{ Type, ID string }
 
 // Key names one counter: a subject, the counter's name and a period.
 type Key struct {
 	Subject Subject
-	Name    string // "payments", "transfers:7"
+	Name    string // "orders", "orders:7"
 	Period  Period
 }
 

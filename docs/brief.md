@@ -11,8 +11,8 @@ own design records as they appear.
 
 ## 1. What this package is for
 
-neozp is the rebuild of zp's framework as separate libraries (cfgx, i18n,
-genx so far). This is the fourth: support for database models that
+neozp is a web framework made of separate libraries (cfgx, i18n, genx so
+far). This is the fourth: support for database models that
 [sqlc](https://sqlc.dev) generates.
 
 It is the first item of genx's backlog
@@ -32,23 +32,22 @@ is feedback for genx.
 | Ownership | **Not delegated yet.** epistemer grants it in the session that starts the work. The terms used so far are genx's [ownership.md](https://github.com/epistemer/genx/blob/main/docs/ownership.md): copy it here when it's granted |
 | Not there yet | A design record, a roadmap, an interface, any code, a Claude Code skill |
 
-## 3. What zp does today
+## 3. What an app needs beside sqlc
 
-zp's code is a record of what the framework must do, not a design to copy.
-zp is private: keep its schema, table names and enum names out of this
-repository. Counts and shapes are fine.
+An earlier app is a record of what the framework must do, not a design to
+copy. This repository is public: examples and tests use a toy shop, never a
+private app's names or details.
 
-zp runs sqlc v1.29.0 (PostgreSQL, `pgx/v5`) into a `models` package, and
-three generators of its own write into the same package:
+sqlc writes an app's models and queries. An app then writes these around
+them, by hand or with generators of its own:
 
-| Generator | Reads | Writes |
-|-----------|-------|--------|
-| `gen/enum`, a sqlc process plugin | The request's enums | Per enum type: an i18n key per value (`enum.<type>.<value>`, the value as its English text), `Value_() string` and `Label_() i18n.Ter` methods, and `All<Type>Options`, a list of the values as select options |
-| `gen/meta`, a sqlc process plugin | The request's tables in the `public` schema | An i18n key per table (`table.<table>`) and per column (`table.<table>.<Table>_<Column>`). The variable and the English text drop the app's table prefix: `shop_order_line` becomes `L10nOrderLine`, "Order Line". A table's SQL comment names its label column and id columns, for option lists |
-| `gen/view`, a program | `models.go`, parsed as Go | For each struct whose name ends in `View`: a `View<Name>` method that counts and pages a SQL view through squirrel, with the caller's filters |
+| What | From | Gives |
+|------|------|-------|
+| Enum values | The request's enums | Per enum type: an i18n key per value (`enum.<type>.<value>`, the value as its English text), a method for the value's text and one for its label, and a list of the values as select options |
+| Table and column names | The request's tables in the `public` schema | An i18n key per table (`table.<table>`) and per column (`table.<table>.<Table>_<Column>`). The variable and the English text drop the app's table prefix: `shop_order_line` becomes `L10nOrderLine`, "Order Line" |
+| Views | sqlc's own structs | For each struct whose name ends in `View`: a method that counts and pages a SQL view, with the caller's filters |
 
-Sizes, for scale: 28 enum types with 112 values; 89 tables with 794
-columns; 13 views; 391 queries. sqlc's request for it is 5.6 MB of JSON.
+For scale: sqlc's request for a large schema is several megabytes of JSON.
 
 ## 4. What is already proven
 
@@ -59,11 +58,11 @@ with its files and how to run it again in [spikes/s4](spikes/s4/README.md):
 - sqlc writes its request as JSON with no database (`gen: json:`). genx
   takes it as a **foreign file**: the manifest names its domain,
   `sqlc.request/v1`.
-- A trivial generator (a jq query and a template, no program) reproduces
-  zp's `enums.go` exactly, 931 lines.
+- A trivial generator (a jq query and a template, no program) gives the
+  same Go for a large schema's enums as a hand-written generator did.
 - A second one emits the enum values' labels as a `labels/v1` file, which
   i18n's `labels` generator turns into keys.
-- Both run in 0.36 s over the 5.6 MB request.
+- Both run in 0.36 s over a request of several megabytes.
 
 Checked again on 2026-11-14 with genx `v0.1.0`.
 
@@ -106,8 +105,8 @@ brief's suggestions and nobody has agreed to them.
    - a genx amendment that adds parameters to `use`, designed with this
      package as its first user;
    - fixed conventions (the package is `models` in `models/`, no prefix);
-   - a sqlc plugin shipped by this module, as zp does, which gets options
-     from `sqlc.yaml` but makes the package a program again.
+   - a sqlc plugin shipped by this module, which gets options from
+     `sqlc.yaml` but makes the package a program again.
 
    *Default:* propose the genx amendment. Parameters are already on genx's
    backlog, and this package is the user that shows what they must carry.
@@ -117,24 +116,23 @@ brief's suggestions and nobody has agreed to them.
 3. **Trivial generators or a producer program?** *Default:* trivial
    generators, as ADR 0006 decided. A program only if an app needs sqlc's
    `rename` or initialisms, which a query can't see.
-4. **Do neozp's keys match zp's exactly?** Deployments of zp hold
-   translations under zp's keys. *Default:* yes, the same keys, so moving
-   zp over loses none. That makes the table prefix part of question 1.
-5. **Variable names.** zp names an enum value's label `<Type><Value>Key`;
-   the convention is `L10n<GoName>`. *Default:* `L10n<Type><Value>`, and
-   zp's `L10n<Table>` and `L10n<Table>_<Column>` for tables.
-6. **Where do the option types live?** zp's `Value_`, `Label_` and its
-   select-option interface are in zp's `types` package. *Default:* decide
-   with the package that renders forms; until then, generate the methods
-   and return `i18n.Ter`.
+4. **Do the keys keep the form of §3 exactly?** Translations may already
+   be stored under such keys. *Default:* yes, the same keys, so none is
+   lost. That makes the table prefix part of question 1.
+5. **Variable names.** The convention is `L10n<GoName>`. *Default:*
+   `L10n<Type><Value>` for an enum value, and `L10n<Table>` and
+   `L10n<Table>_<Column>` for tables.
+6. **Where do the option types live?** A form's select input needs a value
+   and a label for each option. *Default:* decide with the package that
+   renders forms; until then, generate the methods and return `i18n.Ter`.
 7. **The package's name.** Every app's own package is called `models`, so
    a package of this module with that name needs an alias wherever both are
    imported. *Default:* the module's root holds only the metafile and its
    templates; anything an app imports at run time goes in a subpackage with
    another name.
 8. **Committing sqlc's request.** genx renders from committed domain files,
-   and `genx check` fails when a declared file is missing. That puts a
-   5.6 MB JSON file in the app's repository. *Default:* commit it and
+   and `genx check` fails when a declared file is missing. That puts a JSON
+   file of several megabytes in the app's repository. *Default:* commit it and
    measure; raise it with genx if it hurts.
 
 ## 7. A way to start
@@ -159,5 +157,4 @@ How cfgx, i18n and genx started, in order:
 | A complete trivial generator with tests | `/home/epistemer/genx/examples/labels` |
 | A generator in production, with a nested test module | `/home/epistemer/i18n`: `genx.meta.yaml`, `labels.go.tmpl`, `labels/` |
 | What genx learned from its first users | `/home/epistemer/genx/docs/friction.md` |
-| zp's generators | `/home/epistemer/zp`: `gen/enum`, `gen/meta`, `gen/view`, `config/sqlc.yaml`, `generate.go`. Read only: never run a generator inside zp |
 | How the other packages recorded their work | Each repository's `docs/`: `ownership.md`, `roadmap.md`, `status.md`, `adr/`, `reviews/` |

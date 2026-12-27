@@ -14,5 +14,5 @@
 | 3 | Critical | No uniqueness, empty-strip or `L10n` checks | **Accepted.** Same as 2 |
 | 4 | Major | ADR 0002 wrongly said a table or column variable could be unexported: every variable starts with `L10n` | **Accepted.** The non-ASCII refusal is now for enum names only (ADR 0001 D9, ADR 0002) |
 | 5 | Major | `\s` in gojq is ASCII only, so a comment of non-breaking spaces isn't treated as empty | **Accepted.** M2.1 trims `[\s\p{Z}]` |
-| 6 | Minor | Code point slicing splits decomposed letters | **Rejected.** zp's casing works on runes too, and keys must stay zp's |
+| 6 | Minor | Code point slicing splits decomposed letters | **Rejected.** The casing works on runes, and the keys are fixed |
 | 7 | Minor | `strip` fails on null | **Rejected.** Names in the request are always strings |

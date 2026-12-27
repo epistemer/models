@@ -3,7 +3,7 @@
 > Status: **locked by epistemer on 2026-11-14** (roadmap M1.5). Any change
 > needs an amendment, recorded in §11 (A1–A12). This document covers what
 > an app writes and what it gets back; why it is so is in
-> [ADR 0001](adr/0001-models-on-sqlc.md), [ADR 0002](adr/0002-spike-s1-zp-labels.md)
+> [ADR 0001](adr/0001-models-on-sqlc.md), [ADR 0002](adr/0002-spike-s1-labels.md)
 > and, for `views`, [ADR 0005](adr/0005-view-listings.md),
 > [ADR 0007](adr/0007-column-sets-for-views.md),
 > [ADR 0008](adr/0008-column-sets-read-any-field.md) and
@@ -16,7 +16,7 @@
 | D1 | What it is | Four trivial generators (genx) over sqlc's codegen request, and three runtime packages: `listing`, for the code `views` generates (A2), `option` (A3) and `column` (A4). No program |
 | D2 | App's choices | genx parameters (genx amendment A4): `dir`, `package`, `table_prefix` (§3) |
 | D3 | Generators | `labels` writes a `labels/v1` file; `enums` writes `Label()`, `Value()` and `All<Type>Options()` for every enum type (A3); `views` writes a `List<Type>` method and a column set for every relation whose name ends in `_view` (§4), and a column set for every `:many` query whose name ends in `Report` (A10); `pgx` writes `RegisterTypes` (A5) |
-| D4 | Keys | zp's: `enum.<enum>.<value>`, `table.<table>`, `table.<table>.<T>_<C>` (§5.2); a report has a table's, under its query's name in snake case (A10) |
+| D4 | Keys | `enum.<enum>.<value>`, `table.<table>`, `table.<table>.<T>_<C>` (§5.2); a report has a table's, under its query's name in snake case (A10) |
 | D5 | Paths | The names in SQL: `enum.<enum>.<value>`, `table.<table>`, `table.<table>.<column>` (§5.2) |
 | D6 | Variables | `L10n<Const>` for an enum value (`<Const>` is sqlc's constant), `L10n<T>` and `L10n<T>_<C>` for tables and columns (§5.2) |
 | D7 | English text | The SQL comment, else the name made readable; an enum value made readable (A5, §5.3) |
@@ -757,27 +757,64 @@ type Migrator struct{ /* … */ }
 func New(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) (*Migrator, error)
 
 // Up applies every migration not yet applied. Nothing to apply is no error.
-func (m *Migrator) Up(ctx context.Context) error
+// A file up to the database's version that never ran there is refused with
+// ErrSkipped, unless an option says otherwise. (A13)
+func (m *Migrator) Up(ctx context.Context, opts ...UpOption) error
+
+// AskSkipped has Up name those files on out, and ask on in whether to run them
+// now; an empty line is a yes. Where nobody can answer it is a no. (A13)
+func AskSkipped(in io.Reader, out io.Writer) UpOption
+
+// RunSkipped has Up run them without asking, the oldest first, before the new
+// ones. (A13)
+func RunSkipped() UpOption
 
 // To migrates up or down to version; 0 undoes every migration.
 func (m *Migrator) To(ctx context.Context, version uint) error
 
-// Force records version as applied and clean without running anything:
-// the way out of a dirty database once it was repaired by hand. 0 records
-// that no migration is applied.
+// Force records version as applied and clean without running anything, and
+// every file up to it as run (A13): the way out of a dirty database, and of
+// one that skipped a migration, once it was repaired by hand. 0 records that
+// no migration is applied.
 func (m *Migrator) Force(ctx context.Context, version uint) error
 
 // Status reports the applied version, whether a failed migration left it
-// dirty, and the newest version in the files.
+// dirty, the newest version in the files, and how many files up to the
+// applied version never ran (A13).
 func (m *Migrator) Status(ctx context.Context) (Status, error)
+
+// Runs lists every migration that ran on the database, the newest first:
+// those that failed, those that were undone and calls of Force too. A run is
+// never deleted. (A13)
+func (m *Migrator) Runs(ctx context.Context) ([]Run, error)
+
+type Run struct {
+	Version    uint
+	Name       string // add_loans in 2_add_loans.up.sql
+	Direction  Direction
+	StartedAt  time.Time
+	FinishedAt time.Time // zero while it runs, and when its runner died
+	Error      string    // why it failed; empty when it didn't
+}
+
+type Direction string
+
+const (
+	Up      Direction = "up"
+	Late    Direction = "late" // an up file, on a database past its version
+	Down    Direction = "down"
+	Forced  Direction = "forced"  // a call of Force
+	Assumed Direction = "assumed" // taken as run, without a run on record
+)
 
 type Status struct {
 	Version uint // 0: none applied
 	Dirty   bool
 	Latest  uint // the newest version in the files
+	Skipped int  // how many files at or below Version never ran (A13)
 }
 
-// Current reports a clean database at Latest.
+// Current reports a clean database at Latest that skipped none of the files.
 func (s Status) Current() bool
 
 // Seed applies each seed not yet recorded, in order, each in its own
@@ -785,7 +822,7 @@ func (s Status) Current() bool
 func (m *Migrator) Seed(ctx context.Context, seeds ...Seed) error
 
 // Seed is data an environment adds once: demo rows, a first organiser,
-// the accounts a ledger opens. Run may use the app's sqlc queries (a
+// a shop's first products. Run may use the app's sqlc queries (a
 // pgx.Tx is their DBTX) or call the app's own functions over tx, so the
 // data passes the app's rules. (M3, A8)
 type Seed struct {
@@ -804,6 +841,7 @@ func (m *Migrator) Close() error
 var (
 	ErrDirty      = errors.New("migrate: the database is dirty")
 	ErrAhead      = errors.New("migrate: the database is newer than the files")
+	ErrSkipped    = errors.New("migrate: the database never ran a migration") // A13
 	ErrNotCurrent = errors.New("migrate: migrations aren't current") // from Seed (M4)
 )
 ```
@@ -824,12 +862,40 @@ var (
   binary against a newer database, `Up` and `To` return an error wrapping
   `ErrAhead` that names both versions. `Status` reports it, with `Version`
   greater than `Latest`.
+- **A skipped file (A13).** When a file at or below the database's version
+  never ran on it, `Up` and `To` return an error wrapping `ErrSkipped` that
+  names each such file, and nothing runs. `Status` counts them in `Skipped`,
+  so `Current()` is false and `Seed` refuses.
+
+  ```
+  Migration 0006_add_loans never ran on this database, which is already at 0007.
+  Run it now? [Y/n]
+  ```
+
+  That is `AskSkipped`. On a yes the skipped files run first, the oldest
+  before the others, and then the new ones. On a no nothing runs, and `Up`
+  returns `ErrSkipped`. So it does without asking when `in` is a file and no
+  terminal, and when `in` ends without a line. Another word is asked again,
+  twice. Other runners wait while the question is open, and the context's end
+  closes it.
+- **A file that runs late (A13)** was written before the newer ones that the
+  database has, so it can fail on them, or undo a part of them. The database's
+  version stays as it is. When the file fails, `Up` returns its error and runs
+  nothing after it. The database stays clean and still lacks the file, so the
+  next `Up` stops or asks again.
+- **The record (A13)** is `schema_migrations_run(id, version, name, direction,
+  started_at, finished_at, error)`, in the pool's current schema, one row per
+  run. A row is written before its file runs and finished after it; one whose
+  runner died stays without a finish. A database from before the record has
+  its number alone: the first `Up`, `To` or `Force` writes every file up to
+  that number as `assumed`, once.
 - **Runners.** `Up`, `To` and `Seed` each hold one PostgreSQL advisory
   lock, the Migrator's, for the whole call, and check the database's state
   under it. A second runner, such as another replica starting, waits for
   the first as long as its context allows, then finds the work done. Each
   call takes a second connection from the pool for the lock, besides the
-  one `New` holds, so the pool needs at least two. `Status` takes no lock:
+  one `New` holds, so the pool needs at least two. `Status` takes one for
+  its reads, and no lock:
   while another runner is inside a migration, it reports that version as
   `Dirty`.
 - **Stopping.** A cancelled context stops the run after the migration in
@@ -907,10 +973,10 @@ models' root module doesn't import it. Why it is so is
 // Schema creates the table counters; the app copies it into a migration.
 const Schema string
 
-type Subject struct{ Type, ID string } // "merchant" and "42"
+type Subject struct{ Type, ID string } // "customer" and "42"
 type Key struct {
 	Subject Subject
-	Name    string // "payments"
+	Name    string // "orders"
 	Period  Period
 }
 type Value struct {
@@ -962,7 +1028,7 @@ var (
   returns and calls `Add`. Two transactions can't then both pass on the old
   figure. A `SELECT … FOR UPDATE` alone locks nothing for a counter that
   was never fed. An app whose writers of a counter all take another lock
-  first (the subject's balance row, say) may rely on that one.
+  first (the subject's own row, say) may rely on that one.
 - **Ids are text**, and an empty subject id is allowed (the app's own
   settings); an empty subject type or name is refused (`ErrKey`).
 - The table refuses a period that isn't `YYYY-MM` or `YYYY-MM-DD`.
@@ -977,7 +1043,7 @@ var (
 | Function | Does | Example |
 |----------|------|---------|
 | `strip(s)` | Removes `table_prefix` from the front of `s`, if `s` starts with it | `app_order_line` → `order_line` |
-| `zpPascal(s)` | Splits `s` on `_`, drops empty parts, upper-cases the first character of each part if it is an ASCII letter, and joins them | `order_line` → `OrderLine`, `user_id` → `UserId`, `2fa` → `2fa` |
+| `asciiPascal(s)` | Splits `s` on `_`, drops empty parts, upper-cases the first character of each part if it is an ASCII letter, and joins them | `order_line` → `OrderLine`, `user_id` → `UserId`, `2fa` → `2fa` |
 | `readable(s)` | The same split, joined with spaces | `order_line` → `Order Line` |
 | `snake(q)` | A query's name in snake case (A10): `_` between a lower-case letter or a digit and a capital, and before the last capital of a run that a lower-case letter follows; then all in lower case | `RevenueReport` → `revenue_report`, `HTTPTop10FeesReport` → `http_top10_fees_report` |
 | `readableValue(v)` | For an enum value (A5): split at `.`, `_`, `-` and where lower case turns to upper, as handlers' §13.3; each word's first ASCII letter upper-cased; joined with spaces; `v` itself when no word is left | `in_review` → `In Review`, `userID` → `User ID`, `!!` → `!!` |
@@ -1003,7 +1069,7 @@ the duplicate variable (§6).
 | Its column `c` | `table.<t>.<T>_<C>` | `table.<t>.<c>` | `L10n<T>_<C>` |
 | Report `q` (A10), and its column `c` | a table's and its column's, with `snake(q)` as `<t>` | the same | the same |
 
-where `<T>` is `zpPascal(strip(t))` and `<C>` is `zpPascal(strip(c))`. A
+where `<T>` is `asciiPascal(strip(t))` and `<C>` is `asciiPascal(strip(c))`. A
 report's column `c` is the name it has in the query's result. Every column
 has a label, one the set leaves out too, as a view's has.
 `<e>`, `<v>`, `<t>` and `<c>` are the names in SQL, unchanged. Examples,
@@ -1017,8 +1083,8 @@ with `table_prefix: app_`:
 | the query `RevenueReport` (A10) | `table.revenue_report` | same | `L10nRevenueReport` |
 | its column `fees` | `table.revenue_report.RevenueReport_Fees` | `table.revenue_report.fees` | `L10nRevenueReport_Fees` |
 
-`zpPascal` isn't sqlc's naming: `customer_id` gives `CustomerId` where
-sqlc's field is `CustomerID`. It is what zp's keys were made with. The
+`asciiPascal` isn't sqlc's naming: `customer_id` gives `CustomerId` where
+sqlc's field is `CustomerID`, so no option of sqlc's changes a key. The
 fixture ([testdata](../testdata/README.md)) covers every rule.
 
 ### 5.3 English text
@@ -1111,7 +1177,7 @@ Made by every generator, like the shared cases above it (A3):
 |------|-----------------|
 | An enum whose `All<Type>Options` is another enum's Go type or one of sqlc's enum constants | `models: enum "x" gives the function "AllXOptions", which is enum "all_x_options"'s Go type` |
 
-Where zp's casing also collides (`user_1` and `user1`), the shared refusal
+Where `asciiPascal` also collides (`user_1` and `user1`), the shared refusal
 of two labels with one key or variable stops the run first.
 
 genx itself refuses an unknown parameter, a value of the wrong JSON type
@@ -1218,8 +1284,8 @@ refusal of a query constant covers every name the file uses, not only
 ### A3. Interfaces for UI packages (2026-11-16, for v0.3.0)
 
 Decided by epistemer on 2026-11-16; the design is
-[ADR 0006](adr/0006-interfaces-for-ui-packages.md). What zp's model layer
-got from its table and form packages is now an interface models owns:
+[ADR 0006](adr/0006-interfaces-for-ui-packages.md). What a model
+layer needs from table and form packages is now an interface models owns:
 package `option` with `SelectOption` (§4.5); `Value()` and
 `All<Type>Options()` on every enum type (§4.2); `listing.Source`, which
 `List<Type>` now takes, and `listing.Labeler` (§4.3, §4.4); with one
@@ -1554,8 +1620,8 @@ change is the package's call), and epistemer can overturn it:
   after a commit wraps the `pgx.Tx` in `Run` and runs the hooks in
   `Ended` (§4.8).
 - **ADR 0009 D5 changes**: seeds are no longer "SQL only". Reference data
-  that must pass the app's rules, such as the system accounts a ledger
-  opens, may be a seed; plain reference data still belongs in an
+  that must pass the app's rules, such as a shop's first products, may be
+  a seed; plain reference data still belongs in an
   up-migration.
 - A failed commit's error now names the seed, as a failing `Run`'s does.
 
@@ -1636,7 +1702,7 @@ Decided by epistemer on 2026-12-23, on whether it belongs here or in ui's
 `tables` (O1): "Keep it in models".
 
 A view's columns are generated. Some tables show rows that no table keeps: the
-steps a price was worked out by, two versions compared, what a provider
+steps a price was worked out by, two versions compared, what a supplier
 answered to an import. Until now each of their columns was a `Column` literal
 of five lines, whose kind was written twice (in `Kind` and in `Field`).
 
@@ -1702,3 +1768,51 @@ listing.Filter{Column: c.Statuses.Name, Op: listing.Has, Value: models.OrderStat
 **What it changes for an app.** Generated sets gain a field for each such
 array. `column.Value` holds a slice, so Go no longer compares two with `==`:
 compare the field of their kind, or use `reflect.DeepEqual` in a test.
+
+### A13. A record of every migration run (2026-12-26, for migrate/v0.9.0)
+
+An app found the fault. epistemer decided on 2026-12-26 that every run is
+kept ("it should store all the runs instead of a single row") and locked the
+options of `Up`. The rest is Claude's, as owner.
+
+golang-migrate keeps one number for a database, the newest version that it
+ran. A file that comes later with a smaller number is never run. `Up` returned
+no error, `Status` counted the database as current, and the program started
+without a table. It happens when branches that each add a migration are joined
+in another order than their numbers, on a database that lived through it.
+
+- **`Runs(ctx)`** lists every run, the newest first, each a `Run`: the version,
+  its name, a `Direction`, when it started and finished, and why it failed. No
+  run is ever deleted. They are in `schema_migrations_run`.
+- **`ErrSkipped`**, from `Up` and `To`, names the files that never ran.
+- **`Up(ctx, AskSkipped(os.Stdin, os.Stdout))`** asks whether to run them now,
+  and **`Up(ctx, RunSkipped())`** runs them without asking.
+- **`Status.Skipped`** counts them, and `Current()` is false with any.
+- **`Force(v)`** says that the database has every file up to `v`, so it is the
+  way out here too.
+
+golang-migrate's own table stays beneath, because the library needs its number.
+
+| | Choice | Taken | Alternative |
+|---|---|---|---|
+| R1 | What a skipped file does (locked) | Stops `Up`, unless an option has it run | Run it always: it was written for the schema of its number, and nobody tested it on a later one |
+| R2 | When a run is recorded | Before its file, and finished after it | After it: a runner that dies in between leaves no trace |
+| R3 | What says that a version is there | Its newest run, and not a later `Force` below it. When that run never finished, or failed, golang-migrate's number: a clean database at that version has it, and one below hasn't | The rows alone: they would refuse a whole database whose runner died just after a file |
+| R4 | A database from before the record | Every file up to its number is `assumed`, once | Refuse it until somebody says so |
+| R5 | One that is newer than the files | Left alone: the program whose files it ran makes the record | Record what these files know, and refuse the newer program later |
+| R6 | How `Status` tells | A count, so that two of them still compare with `==`; the error has the names | A list of versions |
+| R7 | A file that was edited after it ran | Not told | A sum of each file's text in the record, which would refuse a database over a comment |
+| R8 | The options on `To` | None: it refuses, and `Up` settles the database first | The same options: a file run late only to be undone, or one above `version` whose down file has nothing to undo |
+| R9 | golang-migrate's number while a file runs late | Not touched, not even marked dirty | Marked dirty at the newer version: the only ways on, `Force` at it or below, would count the late file as run or run the newer files twice |
+| R10 | What a late file that fails leaves | Its run with the error, and a clean database that still lacks it: nothing after it ran, and the next `Up` stops or asks again, with the error | `ErrDirty`, by R9's reason |
+| R11 | Who counts as somebody to ask | A terminal, or a reader that is no file, which the program chose. An end of input is no answer, so it is a no | An empty line from anything: a server's input could say yes |
+| R12 | While the question is open | The Migrator's lock is held, so other runners wait, and then find the work done | Ask first and lock after: two people are asked, and the answer may be to an old question |
+| R13 | What `Error` holds | PostgreSQL's message, code and line | golang-migrate's whole error, which has the file's text and a row's values, in a table that is never emptied |
+
+**What it changes for an app.** Nothing, on a database that ran every file. A
+check of its own that lists every table meets one more. `Up` takes options, so
+an interface of the app's own with `Up(context.Context) error` no longer fits a
+`*Migrator`.
+
+**A limit.** `To` undoes files in the order of their numbers, also those that
+ran late.

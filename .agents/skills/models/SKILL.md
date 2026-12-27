@@ -1,6 +1,6 @@
 ---
 name: models
-description: How to use models (github.com/epistemer/models), neozp's generators for database models that sqlc generates. Use it when adding labels, enum Label()/Value()/MarshalText()/UnmarshalText() methods and option lists (option.SelectOption, option.Static) or view listings (List<Type> with a listing.Source or listing.Query: search, filters, sort, paging, total, and listing.Has for a filter on a view's array column) to an app's sqlc models, building a table or form package on models' interfaces (option.SelectOption, listing.Source, listing.Labeler), writing the sqlc.yaml gen json block (with emit_pointers_for_null_types and overrides such as decimal.Decimal or time.Time, which column sets read through column.Field) or the genx.yaml entries for models (labels, enums, views, pgx with RegisterTypes for pgxpool's AfterConnect, the dir, package and table_prefix parameters), running database migrations and seeds (the nested module models/migrate: migrate.New, Up, To, Force, Status, Seed with Run and Ended for the app's after-commit hooks, ErrDirty, ErrAhead, ErrNotCurrent; migratetest.Pool, RoundTrip, Fixtures; golang-migrate files as sqlc's schema), keeping a count and a sum per subject, name and day or month in the app's transaction (the nested module models/counter: counter.Schema, Get, Add, Lock for a limit check, Key, Subject, Value, Span Day/Month, Period, ParsePeriod, In and Calendar, ErrKey, ErrSpan, ErrPeriod), declaring listing column names, seed names and counter names once as typed Go values instead of repeated strings, writing a report as a :many query whose name ends in Report, which gets a column set <Query>Columns, reading what models generates (keys table.<table>.<T>_<C>, enum.<enum>.<value>, L10n variables, L10n(path), <Type>Columns), or fixing one of its refusals.
+description: How to use models (github.com/epistemer/models), neozp's generators for database models that sqlc generates. Use it when adding labels, enum Label()/Value()/MarshalText()/UnmarshalText() methods and option lists (option.SelectOption, option.Static) or view listings (List<Type> with a listing.Source or listing.Query: search, filters, sort, paging, total, and listing.Has for a filter on a view's array column) to an app's sqlc models, building a table or form package on models' interfaces (option.SelectOption, listing.Source, listing.Labeler), writing the sqlc.yaml gen json block (with emit_pointers_for_null_types and overrides such as decimal.Decimal or time.Time, which column sets read through column.Field) or the genx.yaml entries for models (labels, enums, views, pgx with RegisterTypes for pgxpool's AfterConnect, the dir, package and table_prefix parameters), running database migrations and seeds (the nested module models/migrate: migrate.New, Up with AskSkipped or RunSkipped, To, Force, Status, Runs for the history of every run, Seed with Run and Ended for the app's after-commit hooks, ErrDirty, ErrAhead, ErrSkipped, ErrNotCurrent; migratetest.Pool, RoundTrip, Fixtures; golang-migrate files as sqlc's schema), keeping a count and a sum per subject, name and day or month in the app's transaction (the nested module models/counter: counter.Schema, Get, Add, Lock for a limit check, Key, Subject, Value, Span Day/Month, Period, ParsePeriod, In and Calendar, ErrKey, ErrSpan, ErrPeriod), declaring listing column names, seed names and counter names once as typed Go values instead of repeated strings, writing a report as a :many query whose name ends in Report, which gets a column set <Query>Columns, reading what models generates (keys table.<table>.<T>_<C>, enum.<enum>.<value>, L10n variables, L10n(path), <Type>Columns), or fixing one of its refusals.
 ---
 
 # Using models
@@ -159,10 +159,10 @@ makes `go mod tidy` fail. Run `go mod tidy -e`, then `go tool genx`, then
 | query `RevenueReport :many` (A10), its title | `table.revenue_report` | same | `L10nRevenueReport` |
 | its column `fees` | `table.revenue_report.RevenueReport_Fees` | `table.revenue_report.fees` | `L10nRevenueReport_Fees` |
 
-- `<T>`/`<C>` are zp's casing: split on `_`, upper-case the first ASCII
+- `<T>`/`<C>` have one casing: split on `_`, upper-case the first ASCII
   letter of each part. **Not sqlc's**: `customer_id` → `CustomerId`.
-- Keys are zp's, so zp's translations survive. Paths are the SQL names, for
-  generic code (an admin page) through `L10n(path)`.
+- Keys are permanent: translations live under them. Paths are the SQL
+  names, for generic code (an admin page) through `L10n(path)`.
 - English text: the trimmed SQL comment, else the name made readable
   (`Order Line`); an enum value is the value made readable (v0.5.0,
   handlers' §13.3 rule: `in_review` → `In Review`, `credit-card` →
@@ -372,7 +372,7 @@ func Migrations() fs.FS { m, _ := fs.Sub(files, "migrations"); return m }
 m, err := migrate.New(ctx, pool, db.Migrations()) // *pgxpool.Pool; creates schema_migrations
 defer m.Close()                                    // the pool stays the app's
 err = m.Up(ctx)
-err = m.Seed(ctx, demo, systemAccounts()) // in order; each once per database
+err = m.Seed(ctx, demo, starterProducts()) // in order; each once per database
 
 // A seed with no state is a package-level var: its name is written once, there.
 var demo = migrate.Seed{Name: "demo shop", Run: func(ctx context.Context, tx pgx.Tx) error {
@@ -382,25 +382,25 @@ var demo = migrate.Seed{Name: "demo shop", Run: func(ctx context.Context, tx pgx
 
 A seed may call the app's own functions (A8, `migrate/v0.8.0`), so its
 rows pass the app's rules. When the app's transaction type runs hooks after
-a commit, run them in `Ended` (`app.Wrap`, `ledger.OpenSystemAccounts` and
-`RunAfterCommit` stand for the app's own code):
+a commit, run them in `Ended` (`shop.In`, `catalog.AddStarterProducts` and
+`Committed` stand for the app's own code):
 
 ```go
-// A func, not a var: each call gets its own atx, so two Seed calls at once
+// A func, not a var: each call gets its own stx, so two Seed calls at once
 // (parallel tests on migratetest.Pool) never share a transaction's hooks.
-const systemAccountsName = "ledger system accounts"
+const starterProductsName = "starter products"
 
-func systemAccounts() migrate.Seed {
-	var atx *app.Tx
+func starterProducts() migrate.Seed {
+	var stx *shop.Tx
 	return migrate.Seed{
-		Name: systemAccountsName,
+		Name: starterProductsName,
 		Run: func(ctx context.Context, tx pgx.Tx) error {
-			atx = app.Wrap(tx)
-			return ledger.OpenSystemAccounts(ctx, atx)
+			stx = shop.In(tx)
+			return catalog.AddStarterProducts(ctx, stx)
 		},
 		Ended: func(ctx context.Context, committed bool) {
 			if committed {
-				atx.RunAfterCommit(ctx) // queue messages, write bbolt, clear caches
+				stx.Committed(ctx) // send messages, clear caches
 			}
 		},
 	}
@@ -409,12 +409,12 @@ func systemAccounts() migrate.Seed {
 
 **Migrations**
 - `Up`, `To(ctx, v)` (0 undoes everything) and `Status(ctx)`, which returns
-  `{Version, Dirty, Latest}` and has `.Current()`.
+  `{Version, Dirty, Latest, Skipped}` and has `.Current()`.
 - `Force(ctx, v)` records `v` as applied and clean **without running any
   SQL** (0 means none applied). Use it only after you have looked at the
   database and repaired it by hand: force the last version that really is
   applied (usually one below the version that failed, when that file rolled back). Forcing past a
-  file skips it; `Force(ctx, 0)` on a live database makes the next `Up`
+  file skips it, and records it as run; `Force(ctx, 0)` on a live database makes the next `Up`
   run every file again.
 - **A file is atomic**: PostgreSQL runs it as one implicit transaction,
   unless it holds its own `BEGIN`/`COMMIT`, so don't put them in. A failed
@@ -423,11 +423,30 @@ func systemAccounts() migrate.Seed {
 - **An enum value can't be used in the file that adds it** (55P04). Put the
   first use in a later file.
 - **A database newer than the files** (an older binary): `ErrAhead`.
+- **A file at or below the database's version that never ran there** (since
+  `migrate/v0.9.0`, A13): `ErrSkipped`, which names it, and `Current()` is
+  false. It happens when branches with migrations are joined in another order
+  than their numbers. Give the late one the next free number. For a database
+  that must be kept, read the file against the newer ones and run it late, or
+  make its changes by hand and then `Force` the version that it is at.
+- **Running a skipped file late** (A13): `Up(ctx, migrate.AskSkipped(os.Stdin,
+  os.Stdout))` names the files and asks `Run it now? [Y/n]`; without a terminal
+  it stops, so it is safe in a program that also starts by itself.
+  `Up(ctx, migrate.RunSkipped())` runs them without asking: use it only for
+  databases that can be thrown away. They run first, the oldest before the
+  others, and the version stays. One that fails leaves the database clean and
+  still without it, and nothing after it runs. `To` takes no options.
+- **The history** (A13): `m.Runs(ctx)` is every run, newest first, as
+  `migrate.Run{Version, Name, Direction, StartedAt, FinishedAt, Error}`, with
+  the directions `migrate.Up`, `Late`, `Down`, `Forced` and `Assumed` (taken as
+  run, as every file of a database from before the record). `FinishedAt` is
+  zero for a run that is under way or whose runner died. Rows of
+  `schema_migrations_run` are never deleted: don't write to it.
 - **Replicas starting together:** `Up`, `To` and `Seed` each hold the
   Migrator's advisory lock for the whole call, so a second runner waits as
   long as its context allows, then finds the work done. Each call takes a
   second connection from the pool for the lock, so the pool needs at least
-  two. `Status` takes no lock, and reports `Dirty` while another runner is
+  two. `Status` takes one connection and no lock, and reports `Dirty` while another runner is
   inside a migration.
 - **A cancelled context** stops after the migration in progress and
   returns the context's error. The runner steps one migration at a time,
@@ -452,7 +471,7 @@ func systemAccounts() migrate.Seed {
 - `To(ctx, 0)` empties the record; a partial `To` keeps it. Write seeds to
   be safe to run again.
 - **Not SQL only since v0.8.0:** reference data that must pass the app's
-  rules (a ledger's system accounts) may be a seed; plain reference data
+  rules (a shop's first products) may be a seed; plain reference data
   still goes in up-migrations. What lives outside PostgreSQL (auth and
   access users, groups and permissions in bbolt) isn't in the seed's
   transaction: write it from an after-commit hook in `Ended`, or seed it
@@ -476,7 +495,7 @@ func systemAccounts() migrate.Seed {
 A nested module, `github.com/epistemer/models/counter` (A9, ADR 0010), on
 pgx v5.9.2 and shopspring/decimal v1.4.0: a count and an exact sum per
 subject, name and period, read and changed in the transaction of the event
-that feeds it, for limits like "at most N transfers, or this much money,
+that feeds it, for limits like "at most N orders, or this much money,
 per day". `go get github.com/epistemer/models/counter@latest`.
 
 ```go
@@ -486,21 +505,21 @@ per day". `go get github.com/epistemer/models/counter@latest`.
 type counterName string
 
 const (
-	transfers counterName = "transfers"
-	payments  counterName = "payments"
+	orders  counterName = "orders"
+	refunds counterName = "refunds"
 )
 
-const merchant = "merchant" // the subject type
+const customer = "customer" // the subject type
 
 var cal = counter.In(cairo) // the app's zone, once; In(nil) panics
 
-func merchantKey(id string, n counterName, p counter.Period) counter.Key {
-	return counter.Key{Subject: counter.Subject{Type: merchant, ID: id}, Name: string(n), Period: p}
+func customerKey(id string, n counterName, p counter.Period) counter.Key {
+	return counter.Key{Subject: counter.Subject{Type: customer, ID: id}, Name: string(n), Period: p}
 }
 
 // In the event's transaction (a pgx.Tx):
 day, err := cal.Period(counter.Day, now) // counter.Month too
-k := merchantKey(id, transfers, day)
+k := customerKey(id, orders, day)
 v, err := counter.Lock(ctx, tx, k) // []Value in the order of keys
 if v[0].Count+1 > limit || v[0].Amount.Add(amount).GreaterThan(maxAmount) {
 	return ErrOverLimit // the app's own declared error
@@ -518,7 +537,7 @@ err = counter.Add(ctx, tx, k, 1, amount) // count and amount may be negative
   pass; `SELECT … FOR UPDATE` alone locks nothing for a counter that has
   no row yet. `Lock` creates a zero row where none exists. An app whose
   writers of the counter all take another lock first (the subject's
-  balance row) may rely on that one.
+  own row) may rely on that one.
 - **Lock order:** `Lock` sorts by subject type, subject id, name, then the
   period's text, so **a month before its days**. `Add` locks its row too:
   a transaction that adds to several counters without `Lock` adds in that
