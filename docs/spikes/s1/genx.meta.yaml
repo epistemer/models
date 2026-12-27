@@ -4,13 +4,13 @@
 version: 1
 
 defs: |
-  # The parameters, hard-coded until genx has them (S1). The run against zp
-  # used its real prefix; app_ stands in for it here.
+  # The parameters, hard-coded until genx has them (S1). app_ stands
+  # in for a schema's own prefix.
   def params: {dir: "models", package: "models", table_prefix: "app_"};
 
-  # zp_pascal: zp's key casing. Split on "_", drop empty parts, upper-case
+  # ascii_pascal: the keys' casing. Split on "_", drop empty parts, upper-case
   # the first ASCII letter of each.
-  def zp_pascal: [splits("_") | select(length > 0) | (.[0:1] | ascii_upcase) + .[1:]] | join("");
+  def ascii_pascal: [splits("_") | select(length > 0) | (.[0:1] | ascii_upcase) + .[1:]] | join("");
   def readable: [splits("_") | select(length > 0) | (.[0:1] | ascii_upcase) + .[1:]] | join(" ");
   def strip($p): if ($p != "" and startswith($p)) then .[($p | length):] else . end;
   def text($name): (.comment // "" | gsub("^\\s+|\\s+$"; "")) as $c
@@ -52,10 +52,10 @@ generators:
             | {key: "enum.\($e).\(.value)", text: .value,
                path: "enum.\($e).\(.value)", var: "L10n\(.const)"}]
            +
-           [schema | .tables[] | .rel.name as $t | ($t | strip($p.table_prefix) | zp_pascal) as $T
+           [schema | .tables[] | .rel.name as $t | ($t | strip($p.table_prefix) | ascii_pascal) as $T
             | {key: "table.\($t)", text: text($t | strip($p.table_prefix)),
                path: "table.\($t)", var: "L10n\($T)"},
-              (.columns[] | .name as $col | ($col | strip($p.table_prefix) | zp_pascal) as $C
+              (.columns[] | .name as $col | ($col | strip($p.table_prefix) | ascii_pascal) as $C
                | {key: "table.\($t).\($T)_\($C)", text: text($col | strip($p.table_prefix)),
                   path: "table.\($t).\($col)", var: "L10n\($T)_\($C)"})]
          )}

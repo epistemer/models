@@ -10,8 +10,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Seed is data an environment adds once: demo rows, a first organiser, the
-// accounts a ledger opens. Run may use the app's sqlc queries (a pgx.Tx is
+// Seed is data an environment adds once: demo rows, a first organiser, a
+// shop's first products. Run may use the app's sqlc queries (a pgx.Tx is
 // their DBTX) or call the app's own functions over tx, so the data passes
 // the app's rules (A8).
 type Seed struct {
@@ -47,12 +47,12 @@ func (m *Migrator) Seed(ctx context.Context, seeds ...Seed) error {
 		seen[s.Name] = true
 	}
 	return m.locked(ctx, func(conn *pgxpool.Conn) error {
-		st, err := m.Status(ctx)
+		st, err := m.status(ctx, conn)
 		if err != nil {
 			return err
 		}
 		if !st.Current() {
-			return fmt.Errorf("%w: the database is at version %d (dirty: %v), and the files end at %d", ErrNotCurrent, st.Version, st.Dirty, st.Latest)
+			return fmt.Errorf("%w: the database is at version %d (dirty: %v, skipped: %d), and the files end at %d", ErrNotCurrent, st.Version, st.Dirty, st.Skipped, st.Latest)
 		}
 		if _, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_seeds (
 			name text PRIMARY KEY,

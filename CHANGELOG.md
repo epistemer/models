@@ -2,10 +2,29 @@
 
 ## Unreleased
 
-Names of tables, and large tables split by date: amendment A15, locked by
-epistemer on 2026-12-26.
+For the next tag of the `migrate` module.
 
-### Added
+- **Every run is kept** (amendment A13), in `schema_migrations_run`, and never
+  deleted. `Migrator.Runs` lists them, the newest first: up, late, down, forced
+  or assumed, when each started and finished, and why it failed.
+- **A skipped migration stops the start.** golang-migrate keeps one number for a
+  database, so a file that came later with a smaller number was never run, `Up`
+  returned no error and `Current()` was true. `Up` and `To` now refuse a
+  database that lacks one with `ErrSkipped`, which names the files;
+  `Status.Skipped` counts them.
+- **`Up` takes options for such a database:** `AskSkipped(os.Stdin, os.Stdout)`
+  asks at the terminal whether to run the files now, and `RunSkipped()` runs
+  them without asking.
+- **`Force(v)` records every file up to `v` as run:** the way out when their
+  changes were made by hand.
+- **When you upgrade:** nothing to do for a database: the first `Up` records
+  every file up to its number as assumed. `Status` takes a second connection
+  from the pool. An interface of your own with `Up(context.Context) error` no
+  longer fits a `*Migrator`: add `...migrate.UpOption`.
+
+For the next tag of the root module, and the first ones of `partition`: names
+of tables, and large tables split by date. Amendment A15, locked by epistemer
+on 2026-12-26.
 
 - **The generator `tables`** writes a typed name for every table and view,
   `models.OrderTable`, in the new package `table`. Add it to `generators:` in genx.yaml; nothing
