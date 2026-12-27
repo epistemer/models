@@ -138,7 +138,7 @@ type Op[In, Out any] struct {
 	Close   func(ctx context.Context, c Call, in In) (Out, error)              // §3.3
 	Unknown func(ctx context.Context, tx pgx.Tx, in In, out Out, why error) error // each time nobody knows yet: "pending"
 	Within  func(ctx context.Context, in In) (time.Duration, error)            // how long Do may take; else saga.within
-	Lag     func(ctx context.Context, in In) (time.Duration, error)            // how long after that the other side may still act on it; else saga.lag. Proposed, not locked (§10)
+	Lag     func(ctx context.Context, in In) (time.Duration, error)            // how long after that the other side may still act on it; else saga.lag
 	Group   func(in In) string                                                 // who is called: one that hangs holds up only its own
 	Config  Config                                                             // times of its own; else the app's. Getters, read each time: admins may change them
 }
@@ -443,17 +443,19 @@ Everything else takes the default written here.
 ## 10. Changed after the review (2026-12-27)
 
 Gemini Neon found three ways in which the locked text could give money back for
-something that was done. The three choices of §9 stand. Three errors that §3.6
-needs are proposed as well: `ErrRunning`, `ErrAnswered` and `ErrOver`. Changed:
+something that was done. The three choices of §9 stand. Changed:
 
 1. **An answer is final** (§3.2). A `Done` that failed left the row `unknown`, so
    `Check` was asked again and could say otherwise. The state `answered` is new.
 2. **Another process counts from its first sight of a row** (§§3.3, 3.5), by real
    time. It went by the database's clock and by when the row was written, which is
    too early, and a clock can be set.
-3. **Proposed, not locked: `Op.Lag` and `saga.lag`, both optional** (§§3.1, 3.3). They
-   add to the locked API, so epistemer decides. `Within` meant both how long the app
-   waits and how long the other side may still act.
+3. **`Op.Lag` and `saga.lag` are new, and optional** (§§3.1, 3.3). `Within` meant both
+   how long the app waits and how long the other side may still act.
+
+**Locked by epistemer on 2026-12-27** ("Lock and go"): `Op.Lag`; the setting
+`saga.lag`, 10 minutes until an admin changes it; and three errors for what staff do
+(§3.6), `ErrRunning`, `ErrAnswered` and `ErrOver`.
 
 And found on the way: "never heard of it" is not believed after `saga.ask_for`, since
 the other side may have forgotten. The review's smaller points are in the text where

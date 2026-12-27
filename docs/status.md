@@ -14,8 +14,8 @@ taken for you, what's next, and what's waiting on you.
   operation at a time, and the two additions.
 - **Reviewed** by Gemini Neon on 2026-12-27: three ways to give money back for
   something that was done, all in the text only, all fixed (§10). One optional field
-  is proposed, `Op.Lag`, with a setting and the errors of §3.6: epistemer hasn't
-  locked them, and the pull request waits for that. How they got in: the first model had one process, no other side
+  is new, `Op.Lag`, with the setting `saga.lag` and three errors for staff (§3.6):
+  locked by epistemer the same day. How they got in: the first model had one process, no other side
   that acts late or forgets, and a `Done` that never fails, so nothing tried them. A
   second model now does.
 - **Next:** the two additions, in their own repositories. The module itself
