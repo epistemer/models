@@ -5,11 +5,10 @@ description: How to use models (github.com/epistemer/models), neozp's generators
 
 # Using models
 
-Written for **models v0.8.0** (2026-12-23, A10 to A12: reports, a program's
-own rows, arrays), **`migrate/v0.8.1`** (2026-12-14) and **`counter/v0.1.0`**
+Written for **models v0.9.0** (2026-12-27, A15: the generator `tables` and the
+package `table`), **`migrate/v0.8.1`** (2026-12-14) and **`counter/v0.1.0`**
 (2026-12-14), on genx `v0.2.0`, i18n `v0.2.0`, sqlc `v1.29.0` and, for
-`views` and `pgx`, pgx v5.7.0 or later. The generator `tables` and the modules
-`partition` and `partition/partitionschema` (A15) are **not in a tag yet**. Look at the versions in the app's
+`views` and `pgx`, pgx v5.7.0 or later. The modules `partition` and `partition/partitionschema` (A15) are **not in a tag yet**. Look at the versions in the app's
 go.mod; if one is newer, read the repo's CHANGELOG.md (the nested modules
 are tagged `migrate/vX.Y.Z` and `counter/vX.Y.Z`). The contract is
 [docs/interface.md](https://github.com/epistemer/models/blob/main/docs/interface.md)
@@ -22,7 +21,7 @@ complete app is `examples/shop`. The source is
 https://github.com/epistemer/models. Load the `i18n` skill too (models'
 labels are i18n keys), and the `genx` skill for the manifest.
 
-Release tags this skill is written for: `v0.7.0`, `v0.8.0`, `counter/v0.1.0`, `migrate/v0.8.1`.
+Release tags this skill is written for: `v0.7.0`, `v0.8.0`, `v0.9.0`, `counter/v0.1.0`, `migrate/v0.8.1`.
 
 ## The model
 
@@ -319,7 +318,7 @@ v := c.Note.Get(row) // column.Value{Null, Text, Int, Num, Bool, Time, Enum, Man
 - A `"char"` column (PostgreSQL's one-byte type, not `char(n)`) panics at
   init without an override: cast it to `text` in the view or report.
 
-## Reports (A10, ADR 0011, not in a tag yet)
+## Reports (A10, ADR 0011)
 
 A report adds up over dates that are asked for, so it is a query with
 parameters, not a view. **Name the `:many` query `…Report` and never write
