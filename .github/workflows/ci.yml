@@ -54,7 +54,7 @@ jobs:
       - name: Run staticcheck
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27.x'
         run: |
-          for m in . gentest examples/shop migrate counter; do
+          for m in . gentest examples/shop migrate counter partition partition/partitionschema; do
             (cd "$m" && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...)
           done
 
@@ -62,7 +62,7 @@ jobs:
       - name: Check every go.mod is tidy
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.26.x'
         run: |
-          for m in . gentest examples/shop testdata/sqlc migrate counter; do
+          for m in . gentest examples/shop testdata/sqlc migrate counter partition partition/partitionschema; do
             (cd "$m" && go mod tidy -diff)
           done
 
@@ -83,6 +83,15 @@ jobs:
       - name: Test the counter module
         working-directory: counter
         run: go build ./... && go vet ./... && go test -race ./...
+
+      # A15: the partition module and its settings for cfgx. Its PostgreSQL
+      # tests skip here and run in the postgres and partitions jobs.
+      - name: Test the partition modules
+        run: |
+          for m in partition partition/partitionschema; do
+            echo "== $m"
+            (cd "$m" && go build ./... && go vet ./... && go test -race ./...)
+          done
 
       - name: Test the nested modules
         run: |
@@ -172,10 +181,45 @@ jobs:
         working-directory: counter
         run: go test -race -count=1 -v ./...
 
+      - name: Run the partition tests
+        working-directory: partition
+        run: go test -race -count=1 -v ./...
+
       - name: Run gentest's and the example's database tests
         run: |
           (cd gentest && go test -race -count=1 ./...)
-          (cd examples/shop && go test -race -count=1 -v -run 'TestMigrations|TestSeedOnce|TestCustomersWith' .)
+          (cd examples/shop && go test -race -count=1 -v -run 'TestMigrations|TestSeedOnce|TestCustomersWith|TestPartition|TestVisitsReport' .)
+
+  # A15: how PostgreSQL makes, attaches and locks partitions changes between its
+  # versions, so these tests run on the newest one too.
+  partitions:
+    name: Partitions on PostgreSQL 18
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: models
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      MODELS_TEST_DATABASE_URL: postgres://postgres:models@localhost:5432/postgres
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+          cache: true
+          cache-dependency-path: '**/go.sum'
+
+      - name: Run the partition tests
+        working-directory: partition
+        run: go test -race -count=1 -v ./...
 
   skills:
     name: Skills

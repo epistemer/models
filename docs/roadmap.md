@@ -50,6 +50,7 @@ sqlc generate  →  models/codegen_request.json (sqlc.request/v1, foreign)
 | [M9](#m9--migrations-and-seeds-v070) | Amendment A7: the nested module `migrate`, its seeds and `migratetest`, `v0.7.0` | M8 |
 | [M10](#m10--seeds-that-call-the-apps-functions-migratev080) | Amendment A8: `Seed.Ended`, `migrate/v0.8.0` | M9 |
 | [M11](#m11--counters-per-period-counterv010) | Amendment A9: the nested module `counter`, `counter/v0.1.0` | M9 |
+| [M13](#m13-names-of-tables-and-partitions) | Amendment A15: the generator `tables`, and the nested module `partition` | M9 |
 
 ## Definition of done (every work item)
 
@@ -201,6 +202,19 @@ amendment A10).
 |---|----|------|------|-----------|
 | ☑ | M12.1 | Amendment A10 ([§4.3](interface.md#43-the-views-file)): `<Query>Columns` for `:many` queries whose name ends in `Report`, in `views` and `labels` | M | Golden files; an app without a report gets the same bytes; each refusal has a test; the rows' types match sqlc's; the getters run on PostgreSQL's rows, a null sum among them |
 | ☐ | M12.2 | A cross-model review, and a tag for the root module | S | Tag pushed |
+
+## M13: Names of tables, and partitions
+
+epistemer locked it on 2026-12-26 ([partition.md](partition.md), amendment A15),
+and the order: making and closing first.
+
+| ✓ | ID | Item | Size | Done when |
+|---|----|------|------|-----------|
+| ☑ | M13.1 | The generator `tables` and the package `table` ([§4.11](interface.md#411-the-tables-file-and-package-table-a15)) | S | Golden files, each refusal has a test, the names are the migrated database's |
+| ☑ | M13.2 | `partition`, first half: `Schema`, `Declare`, `New`, `Work`, `MakeSince` ([§4.12](interface.md#412-package-partition-a15)) | L | Tests on PostgreSQL 16 and 18: three kinds of key, a size that changes, readers and writers that hold a lock, servers that start together, an old table adopted, each `ErrSchema` |
+| ☑ | M13.3 | `partitiontest` and `partitionschema` | S | `examples/shop` uses them from the migration on |
+| ☐ | M13.4 | A cross-model review, and the tags: the root's first, then `partition/v0.1.0` without its `replace`, then `partition/partitionschema/v0.1.0` | S | Tags pushed |
+| ☐ | M13.5 | Second half: leaving to a file, the proof, coming back | L | When an app has a table that needs it |
 
 ## After v0.3.0 (backlog)
 

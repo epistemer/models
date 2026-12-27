@@ -26,6 +26,18 @@
       "var": "L10nOrderStatusCancelled"
     },
     {
+      "key": "enum.partition_state.open",
+      "path": "enum.partition_state.open",
+      "text": "Open",
+      "var": "L10nPartitionStateOpen"
+    },
+    {
+      "key": "enum.partition_state.closed",
+      "path": "enum.partition_state.closed",
+      "text": "Closed",
+      "var": "L10nPartitionStateClosed"
+    },
+    {
       "key": "table.shop_customer",
       "path": "table.shop_customer",
       "text": "Customer",
@@ -140,6 +152,174 @@
       "var": "L10nCustomerListView_Statuses"
     },
     {
+      "key": "table.partitions",
+      "path": "table.partitions",
+      "text": "Partitions",
+      "var": "L10nPartitions"
+    },
+    {
+      "key": "table.partitions.Partitions_Name",
+      "path": "table.partitions.name",
+      "text": "Name",
+      "var": "L10nPartitions_Name"
+    },
+    {
+      "key": "table.partitions.Partitions_Parent",
+      "path": "table.partitions.parent",
+      "text": "Parent",
+      "var": "L10nPartitions_Parent"
+    },
+    {
+      "key": "table.partitions.Partitions_FromDay",
+      "path": "table.partitions.from_day",
+      "text": "From Day",
+      "var": "L10nPartitions_FromDay"
+    },
+    {
+      "key": "table.partitions.Partitions_UntilDay",
+      "path": "table.partitions.until_day",
+      "text": "Until Day",
+      "var": "L10nPartitions_UntilDay"
+    },
+    {
+      "key": "table.partitions.Partitions_State",
+      "path": "table.partitions.state",
+      "text": "State",
+      "var": "L10nPartitions_State"
+    },
+    {
+      "key": "table.partitions.Partitions_ClosedAt",
+      "path": "table.partitions.closed_at",
+      "text": "Closed At",
+      "var": "L10nPartitions_ClosedAt"
+    },
+    {
+      "key": "table.partition_indexes",
+      "path": "table.partition_indexes",
+      "text": "Partition Indexes",
+      "var": "L10nPartitionIndexes"
+    },
+    {
+      "key": "table.partition_indexes.PartitionIndexes_Parent",
+      "path": "table.partition_indexes.parent",
+      "text": "Parent",
+      "var": "L10nPartitionIndexes_Parent"
+    },
+    {
+      "key": "table.partition_indexes.PartitionIndexes_Name",
+      "path": "table.partition_indexes.name",
+      "text": "Name",
+      "var": "L10nPartitionIndexes_Name"
+    },
+    {
+      "key": "table.partition_indexes.PartitionIndexes_Definition",
+      "path": "table.partition_indexes.definition",
+      "text": "Definition",
+      "var": "L10nPartitionIndexes_Definition"
+    },
+    {
+      "key": "table.partition_dates",
+      "path": "table.partition_dates",
+      "text": "Partition Dates",
+      "var": "L10nPartitionDates"
+    },
+    {
+      "key": "table.partition_dates.PartitionDates_Parent",
+      "path": "table.partition_dates.parent",
+      "text": "Parent",
+      "var": "L10nPartitionDates_Parent"
+    },
+    {
+      "key": "table.partition_dates.PartitionDates_Name",
+      "path": "table.partition_dates.name",
+      "text": "Name",
+      "var": "L10nPartitionDates_Name"
+    },
+    {
+      "key": "table.partition_view",
+      "path": "table.partition_view",
+      "text": "Partitions",
+      "var": "L10nPartitionView"
+    },
+    {
+      "key": "table.partition_view.PartitionView_Name",
+      "path": "table.partition_view.name",
+      "text": "Name",
+      "var": "L10nPartitionView_Name"
+    },
+    {
+      "key": "table.partition_view.PartitionView_Parent",
+      "path": "table.partition_view.parent",
+      "text": "Table",
+      "var": "L10nPartitionView_Parent"
+    },
+    {
+      "key": "table.partition_view.PartitionView_FromDay",
+      "path": "table.partition_view.from_day",
+      "text": "From",
+      "var": "L10nPartitionView_FromDay"
+    },
+    {
+      "key": "table.partition_view.PartitionView_UntilDay",
+      "path": "table.partition_view.until_day",
+      "text": "Until",
+      "var": "L10nPartitionView_UntilDay"
+    },
+    {
+      "key": "table.partition_view.PartitionView_State",
+      "path": "table.partition_view.state",
+      "text": "State",
+      "var": "L10nPartitionView_State"
+    },
+    {
+      "key": "table.partition_view.PartitionView_ClosedAt",
+      "path": "table.partition_view.closed_at",
+      "text": "Closed At",
+      "var": "L10nPartitionView_ClosedAt"
+    },
+    {
+      "key": "table.partition_view.PartitionView_RowCount",
+      "path": "table.partition_view.row_count",
+      "text": "Rows, about",
+      "var": "L10nPartitionView_RowCount"
+    },
+    {
+      "key": "table.partition_view.PartitionView_SizeBytes",
+      "path": "table.partition_view.size_bytes",
+      "text": "Size in bytes, with indexes",
+      "var": "L10nPartitionView_SizeBytes"
+    },
+    {
+      "key": "table.partition_view.PartitionView_Tablespace",
+      "path": "table.partition_view.tablespace",
+      "text": "Tablespace",
+      "var": "L10nPartitionView_Tablespace"
+    },
+    {
+      "key": "table.shop_visit",
+      "path": "table.shop_visit",
+      "text": "Visit",
+      "var": "L10nVisit"
+    },
+    {
+      "key": "table.shop_visit.Visit_Day",
+      "path": "table.shop_visit.day",
+      "text": "Day",
+      "var": "L10nVisit_Day"
+    },
+    {
+      "key": "table.shop_visit.Visit_SeenAt",
+      "path": "table.shop_visit.seen_at",
+      "text": "Seen At",
+      "var": "L10nVisit_SeenAt"
+    },
+    {
+      "key": "table.shop_visit.Visit_Page",
+      "path": "table.shop_visit.page",
+      "text": "Page",
+      "var": "L10nVisit_Page"
+    },
+    {
       "key": "table.orders_report",
       "path": "table.orders_report",
       "text": "Orders Report",
@@ -162,6 +342,24 @@
       "path": "table.orders_report.paid",
       "text": "Paid",
       "var": "L10nOrdersReport_Paid"
+    },
+    {
+      "key": "table.visits_report",
+      "path": "table.visits_report",
+      "text": "Visits Report",
+      "var": "L10nVisitsReport"
+    },
+    {
+      "key": "table.visits_report.VisitsReport_Page",
+      "path": "table.visits_report.page",
+      "text": "Page",
+      "var": "L10nVisitsReport_Page"
+    },
+    {
+      "key": "table.visits_report.VisitsReport_Visits",
+      "path": "table.visits_report.visits",
+      "text": "Visits",
+      "var": "L10nVisitsReport_Visits"
     }
   ],
   "package": {

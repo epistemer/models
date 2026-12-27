@@ -63,6 +63,93 @@ func AllOrderStatusValues() []OrderStatus {
 	}
 }
 
+type PartitionState string
+
+const (
+	PartitionStateOpen   PartitionState = "open"
+	PartitionStateClosed PartitionState = "closed"
+)
+
+func (e *PartitionState) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = PartitionState(s)
+	case string:
+		*e = PartitionState(s)
+	default:
+		return fmt.Errorf("unsupported scan type for PartitionState: %T", src)
+	}
+	return nil
+}
+
+type NullPartitionState struct {
+	PartitionState PartitionState
+	Valid          bool // Valid is true if PartitionState is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullPartitionState) Scan(value interface{}) error {
+	if value == nil {
+		ns.PartitionState, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.PartitionState.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullPartitionState) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.PartitionState), nil
+}
+
+func AllPartitionStateValues() []PartitionState {
+	return []PartitionState{
+		PartitionStateOpen,
+		PartitionStateClosed,
+	}
+}
+
+type Partition struct {
+	Name     string
+	Parent   string
+	FromDay  *time.Time
+	UntilDay time.Time
+	State    PartitionState
+	ClosedAt *time.Time
+}
+
+type PartitionDate struct {
+	Parent string
+	Name   string
+}
+
+type PartitionIndex struct {
+	Parent     string
+	Name       string
+	Definition string
+}
+
+// Partitions
+type PartitionView struct {
+	Name string
+	// Table
+	Parent string
+	// From
+	FromDay *time.Time
+	// Until
+	UntilDay time.Time
+	State    PartitionState
+	ClosedAt *time.Time
+	// Rows, about
+	RowCount int64
+	// Size in bytes, with indexes
+	SizeBytes  int64
+	Tablespace string
+}
+
 type ShopCustomer struct {
 	ID int64
 	// Email address
@@ -91,4 +178,10 @@ type ShopOrderListView struct {
 	Status   OrderStatus
 	PlacedAt time.Time
 	Email    string
+}
+
+type ShopVisit struct {
+	Day    time.Time
+	SeenAt time.Time
+	Page   string
 }
