@@ -5,7 +5,7 @@ description: How to use models (github.com/epistemer/models), neozp's generators
 
 # Using models
 
-Written for **models v0.10.0** (2026-12-27, A15: the generator `tables` and
+Written for **models v0.10.1** (2026-12-27, A15: the generator `tables` and
 the package `table`), **`migrate/v0.9.0`** (2026-12-27, A13: a record of every
 run), **`counter/v0.1.0`** (2026-12-14), and **`partition/v0.1.0`** with
 **`partition/partitionschema/v0.1.0`** (2026-12-27, A15), on genx `v0.2.0`,
@@ -24,7 +24,7 @@ complete app is `examples/shop`. The source is
 https://github.com/epistemer/models. Load the `i18n` skill too (models'
 labels are i18n keys), and the `genx` skill for the manifest.
 
-Release tags this skill is written for: `v0.7.0`, `v0.8.0`, `v0.9.0`, `v0.10.0`, `counter/v0.1.0`, `migrate/v0.8.1`, `migrate/v0.9.0`, `partition/v0.1.0`, `partition/partitionschema/v0.1.0`.
+Release tags this skill is written for: `v0.7.0`, `v0.8.0`, `v0.9.0`, `v0.10.0`, `v0.10.1`, `counter/v0.1.0`, `migrate/v0.8.1`, `migrate/v0.9.0`, `partition/v0.1.0`, `partition/partitionschema/v0.1.0`.
 
 ## The model
 

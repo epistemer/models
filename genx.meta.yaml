@@ -230,13 +230,19 @@ defs: |
     | {colset: [$set[] | select(.left == null)],
        left: [$set[] | select(.left != null) | "\(.name) (\(.left))"]};
 
-  # set_taken: whether a column set's name is already a Go name of sqlc's:
-  # a query's or its constant's, a relation's, an enum's, its Null type's or
-  # one of its constants. The input is the default schema.
-  def set_taken($set; $queries):
-    IN($set; $queries[] | ., (.[0:1] | ascii_downcase) + .[1:])
-    or IN($set; .tables[]?.rel.name | view_type)
-    or IN($set; .enums[]? | .name as $e | ($e | struct_name | ., "Null" + .), (constants($e)[] | .const));
+  # names_set: the strings of the array that is the input, as an object to look
+  # them up in. A schema has thousands of names, and each is looked for among all
+  # the others: comparing them two by two took minutes.
+  def names_set: map({(.): true}) | add // {};
+
+  # taken: the names_set of sqlc's Go names: every query's and its constant's,
+  # a relation's, an enum's, its Null type's and its constants. The input is the
+  # default schema.
+  def taken($queries):
+    [($queries[] | ., (.[0:1] | ascii_downcase) + .[1:]),
+     (.tables[]?.rel.name | view_type),
+     (.enums[]? | .name as $e | ($e | struct_name | ., "Null" + .), (constants($e)[] | .const))]
+    | names_set;
 
   # --- Reports (§4.3, A10): :many queries whose name ends in Report --------
 
@@ -288,7 +294,7 @@ defs: |
   # the input, or {name, problem}: why its columns can't be written, and what
   # to do. $s: the default schema; $queries: every query's name; $enums:
   # every enum's.
-  def report($p; $s; $engine; $queries; $enums):
+  def report($p; $s; $engine; $taken; $enums):
     . as $q
     | .name as $n
     | (.columns // []) as $cols
@@ -318,7 +324,7 @@ defs: |
         ([$cols | group_by(.name | struct_name)[] | select(length > 1)][0]) as $d
         | if $d != null
           then problem("its columns \($d[0].name | tojson) and \($d[1].name | tojson) both give the field \($d[0].name | struct_name | tojson)"; "name them apart with AS")
-          elif ($s | set_taken($set; $queries))
+          elif $taken[$set]
           then problem("its column set \($set | tojson) is already a query's, a relation's or an enum's Go name"; "rename one")
           else row_type($s) as $type
           | if $type == null
@@ -345,8 +351,9 @@ defs: |
     (.settings.engine // "") as $engine
     | [.queries[]? | .name] as $queries
     | [$s.enums[]?.name] as $enums
+    | ($s | taken($queries)) as $taken
     | [.queries[]? | select(.cmd == ":many" and (.name | endswith("Report")))
-       | report($p; $s; $engine; $queries; $enums)] as $all
+       | report($p; $s; $engine; $taken; $enums)] as $all
     | if ($all | length) == 0 then []
       else
         ($labels + [$all[].labels[]?]) as $every
@@ -437,6 +444,7 @@ defs: |
          else . end)
         | [.queries[]? | .name] as $queries
         | [$s.enums[]? | .name] as $enum_names
+        | ($s | taken($queries)) as $taken
         | ([$s.enums[]? | select((.name | struct_name) == "Listings")][0]) as $e
         | if $e != null
           then error("models: enum \($e.name | tojson) gives sqlc the Go name \"Listings\", which views declares")
@@ -463,7 +471,7 @@ defs: |
            | if "List\($type)" | IN($queries[])
              then error("models: query \("List\($type)" | tojson) clashes with the listing method of view \($v | tojson)")
              else . end
-           | if ($s | set_taken("\($type)Columns"; $queries))
+           | if $taken["\($type)Columns"]
              then error("models: view \($v | tojson): its column set \("\($type)Columns" | tojson) is already a query's, a relation's or an enum's Go name")
              else . end
            | ($v | strip($p.prefix) | ascii_pascal) as $T
@@ -558,18 +566,19 @@ defs: |
         | [.queries[]? | .name] as $queries
         | [$rels[]
            | . as $t
-           | if test("[^\\x20-\\x7E]") or (singular | struct_name) == ""
+           | (if test("[^\\x20-\\x7E]") then "" else (singular | struct_name) end) as $type
+           | if $type == ""
              then error("models: table \($t | tojson): sqlc's Go name for it can't be derived")
-             else {name: $t, var: "\(singular | struct_name)Table"} end] as $tables
-        | ([$tables[] | .var as $v
-            | select(IN($v; $rels[] | singular | struct_name) or ($s | set_taken($v; $queries)))][0]) as $d
+             else {name: $t, type: $type, var: "\($type)Table"} end] as $tables
+        | (($s | taken($queries)) + ([$tables[].type] | names_set)) as $taken
+        | ([$tables[] | select($taken[.var])][0]) as $d
         | if $d != null
           then error("models: table \($d.name | tojson): its name's variable \($d.var | tojson) is already a query's, a relation's or an enum's Go name")
           else . end
         | ([$tables | group_by(.var)[] | select(length > 1)][0]) as $twin
         | if $twin != null
           then error("models: tables \($twin[0].name | tojson) and \($twin[1].name | tojson) both give the variable \($twin[0].var | tojson)")
-          else {tables: $tables} end
+          else {tables: [$tables[] | {name, var}]} end
     end;
 
   # requests: the one request, if any (§6: never two).

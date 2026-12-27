@@ -3,6 +3,21 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-27: `tables` gave up on a schema of a few hundred tables
+
+- **Found by the first large app that added `tables`:** genx ended it after 30 seconds, so
+  nothing was written. `views` was on its way there: ten seconds for 200 views.
+- **How it got in:** whether a name is taken was asked for each table by walking every
+  name of the schema, and working out each table's singular again on the way: 500
+  tables are 250,000 singulars. `views` had asked the same way since v0.2.0, for its views
+  alone, and `tables` took the check over for every relation there is.
+- **Why nothing caught it:** every fixture has a handful of tables, and no test looked at how
+  long a generator takes.
+- **Now:** the names are gathered once, and looked up. `TestLargeSchema` runs every generator on 500
+  tables, 1,600 queries and 160 enums, and fails at half of genx's limit. On the code of
+  before it fails.
+- **Next:** a look by another model, then the tag `v0.10.1`.
+
 ## 2026-12-27: a filter keeps what it was asked with (A14, from its review)
 
 - **Found by the review of A14 (#39),** each proved with a failing test, then
