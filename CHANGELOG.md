@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.9.0 (2026-12-27)
 
-For the next tag of the root module.
+A filter that a program writes.
 
 - **A column says what is asked of it** (amendment A14): `Is`, `Not`, `From`,
   `To`, `Before` and `Has` on every generated column, and `column.Where`, which
@@ -11,7 +11,9 @@ For the next tag of the root module.
 - **When you upgrade:** nothing to do. `listing.Filter` stays as it is, for a
   table package and for a query that a program builds from names.
 
-For the next tag of the `migrate` module.
+## migrate/v0.9.0 (2026-12-27)
+
+A record of every run.
 
 - **Every run is kept** (amendment A13), in `schema_migrations_run`, and never
   deleted. `Migrator.Runs` lists them, the newest first: up, late, down, forced
