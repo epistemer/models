@@ -79,10 +79,11 @@ create view partition_view as
     select p.name, p.parent, p.from_day, p.until_day, p.state, p.closed_at,
         greatest(c.reltuples, 0)::bigint as row_count,
         pg_total_relation_size(c.oid)::bigint as size_bytes,
-        coalesce(s.spcname, 'pg_default')::text as tablespace
+        s.spcname::text as tablespace
     from partitions p
     join pg_catalog.pg_class c on c.oid = to_regclass(quote_ident(p.name))
-    left join pg_catalog.pg_tablespace s on s.oid = c.reltablespace;
+    join pg_catalog.pg_database d on d.datname = current_database()
+    join pg_catalog.pg_tablespace s on s.oid = case c.reltablespace when 0 then d.dattablespace else c.reltablespace end;
 
 comment on view partition_view is 'Partitions';
 comment on column partition_view.parent is 'Table';

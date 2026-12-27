@@ -119,6 +119,9 @@ func (p *Partitions) since(ctx context.Context, s Set, day time.Time) error {
 			if len(t.parts) == 0 {
 				return schemaErr(t.name, "has no partition")
 			}
+			if err := t.adopt(ctx, tx); err != nil {
+				return err
+			}
 			after, until, ok := t.gap(day)
 			if !ok {
 				done = true
@@ -128,7 +131,11 @@ func (p *Partitions) since(ctx context.Context, s Set, day time.Time) error {
 			if err != nil {
 				return err
 			}
-			if n == 0 && until.Sub(day)/until.Sub(from) > mostSince {
+			next, err := s.settings.Size().next(from)
+			if err != nil {
+				return err
+			}
+			if n == 0 && until.Sub(day)/next.Sub(from) > mostSince {
 				return fmt.Errorf("partition: MakeSince %s would make more than %d partitions of table %s", day.Format(time.DateOnly), mostSince, t.name)
 			}
 			if from.Before(after) {
@@ -233,14 +240,20 @@ func (f follow) check(from, until time.Time) string {
 func (t *split) adopt(ctx context.Context, tx pgx.Tx) error {
 	names := make([]string, len(t.parts))
 	for i, p := range t.parts {
-		if names[i] = p.name; p.state == "" {
+		names[i] = p.name
+	}
+	// First, since one that has another name now holds the same days.
+	if _, err := tx.Exec(ctx, `delete from partitions where parent = $1 and name <> all($2)`, t.name, names); err != nil {
+		return err
+	}
+	for _, p := range t.parts {
+		if p.state == unseen {
 			if err := record(ctx, tx, t.name, p); err != nil {
 				return err
 			}
 		}
 	}
-	_, err := tx.Exec(ctx, `delete from partitions where parent = $1 and name <> all($2)`, t.name, names)
-	return err
+	return nil
 }
 
 func record(ctx context.Context, tx pgx.Tx, table string, p part) error {

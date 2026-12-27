@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -101,10 +102,13 @@ func (c *closer) table(ctx context.Context, s Set) error {
 // part does what is due for one partition. Each step can be cut off and done
 // again.
 func (c *closer) part(ctx context.Context, t *split, p part, to string, due bool) error {
-	if err := errors.Join(c.follow(ctx, t, p), c.guard(ctx, t, p)); err != nil {
+	if err := c.follow(ctx, t, p); err != nil {
 		return err
 	}
-	if p.state == "open" && due {
+	if err := c.guard(ctx, t, p); err != nil {
+		return err
+	}
+	if p.state == open && due {
 		for _, i := range t.indexes {
 			if _, err := c.conn.Exec(ctx, "drop index concurrently if exists "+quote(i.on(p.name))); err != nil {
 				return err
@@ -113,13 +117,13 @@ func (c *closer) part(ctx context.Context, t *split, p part, to string, due bool
 		if _, err := c.conn.Exec(ctx, "vacuum (freeze, analyze) "+quote(p.name)); err != nil {
 			return err
 		}
-		if _, err := c.conn.Exec(ctx, `update partitions set state = 'closed', closed_at = $2 where name = $1`, p.name, c.clock.Now()); err != nil {
+		if _, err := c.conn.Exec(ctx, `update partitions set state = $2, closed_at = $3 where name = $1`, p.name, closed, c.clock.Now()); err != nil {
 			return err
 		}
-		p.state = "closed"
+		p.state = closed
 		c.log.InfoContext(ctx, "partition: closed", "table", t.name, "partition", p.name)
 	}
-	if p.state == "closed" && to != "" && p.tablespace != to {
+	if p.state == closed && to != "" && slices.ContainsFunc(p.tablespaces, func(is string) bool { return is != to }) {
 		return c.move(ctx, t, p, to)
 	}
 	return nil
@@ -157,17 +161,21 @@ func (c *closer) follow(ctx context.Context, t *split, p part) error {
 	return nil
 }
 
-// guard gives a partition the triggers of the table that it lacks, since others
-// made it or it was there before them.
+// guard gives a partition the triggers of the table as they are now: others may
+// have made it, or a migration changed one since.
 func (c *closer) guard(ctx context.Context, t *split, p part) error {
+	if len(t.triggers) == 0 {
+		return nil
+	}
+	has, err := triggers(ctx, c.conn, p.name)
+	if err != nil {
+		return err
+	}
 	for _, g := range t.triggers {
-		var there bool
-		err := c.conn.QueryRow(ctx, `select exists (select 1 from pg_trigger where tgrelid = to_regclass($1) and tgname = $2)`, quote(p.name), g.name).Scan(&there)
-		if err == nil && !there {
-			err = c.briefly(ctx, g.on(p.name))
-		}
-		if err != nil {
-			return err
+		if !slices.Contains(has, g) {
+			if err := c.briefly(ctx, g.on(p.name)); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

@@ -558,7 +558,7 @@ defs: |
         | [.queries[]? | .name] as $queries
         | [$rels[]
            | . as $t
-           | if test("[^\\x20-\\x7E]") or struct_name == ""
+           | if test("[^\\x20-\\x7E]") or (singular | struct_name) == ""
              then error("models: table \($t | tojson): sqlc's Go name for it can't be derived")
              else {name: $t, var: "\(singular | struct_name)Table"} end] as $tables
         | ([$tables[] | .var as $v

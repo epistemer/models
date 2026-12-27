@@ -614,6 +614,7 @@ func TestTablesRefusals(t *testing.T) {
 	}{
 		{"query hiding table", in(note, "", `{"name": "Table"}`), `models: query "Table" gives sqlc the constant "table", which hides a name the tables file uses`},
 		{"outside ASCII", in(table("caf\u00e9", "id"), "", ""), "models: table \"caf\u00e9\": sqlc's Go name for it can't be derived"},
+		{"no name in the singular", in(table("s", "id"), "", ""), `models: table "s": sqlc's Go name for it can't be derived`},
 		{"a query of that name", in(note, "", `{"name": "NoteTable"}`), `models: table "note": its name's variable "NoteTable" is already a query's, a relation's or an enum's Go name`},
 		{"a table of that name", in(note+", "+table("note_tables", "id"), "", ""), `models: table "note": its name's variable "NoteTable" is already a query's, a relation's or an enum's Go name`},
 		{"an enum of that name", in(note, enum("note_table", "a"), ""), `models: table "note": its name's variable "NoteTable" is already a query's, a relation's or an enum's Go name`},

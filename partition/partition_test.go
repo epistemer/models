@@ -434,7 +434,24 @@ func TestMoving(t *testing.T) {
 		"orders_2026_02_01", "orders_2026_02_01_customer_id_placed_at_idx", "orders_2026_02_01_pkey")
 	want(t, texts(t, pool, `select name || ' ' || row_count || ' ' || tablespace from partition_view where state = 'closed' and parent = 'orders' order by 1`),
 		"orders_2026_01_01 1 "+s.to, "orders_2026_02_01 0 "+s.to)
-	work(t, p) // nothing is left to move
+	// Nothing is left to move: a file that is copied is another one.
+	const files = `select string_agg(relname || relfilenode, ' ' order by relname) from pg_class where relname like 'orders_2026_0%'`
+	moved := texts(t, pool, files)
+	work(t, p)
+	want(t, texts(t, pool, files), moved...)
+
+	// An index that a later migration adds goes where its partition is.
+	exec(t, pool, `create index orders_when on orders (placed_at)`)
+	work(t, p)
+	want(t, texts(t, pool, `select count(*)::text from pg_indexes where tablename = 'orders_2026_01_01' and tablespace is distinct from $1`, s.to), "0")
+
+	// The name that the view shows for the database's own tablespace is one too.
+	s.to = "pg_default"
+	work(t, p)
+	want(t, texts(t, pool, `select distinct tablespace from partition_view`), "pg_default")
+	back := texts(t, pool, files)
+	work(t, p)
+	want(t, texts(t, pool, files), back...)
 }
 
 // TestAReaderHoldsNobodyUp: while somebody reads the whole table, the next
@@ -533,6 +550,20 @@ const pay = `insert into payments (day, till_id, payer_id) values ('2026-01-10',
 
 var paid = partition.Declare(table.Of("payments"))
 
+// TestTableChanges: what a later migration takes from the table goes from the
+// partitions that were made before it.
+func TestTableChanges(t *testing.T) {
+	pool, c := database(t, shop), &clock{}
+	c.set("2026-01-10 12:00")
+	open(t, pool, quick(), partition.WithClock(c), orders.With(monthly()), visits.With(monthly()))
+	const checks = `select count(*)::text from pg_constraint where conrelid = 'orders_2026_01_01'::regclass and conname = 'orders_note_check'`
+	want(t, texts(t, pool, checks), "1")
+	exec(t, pool, `alter table orders drop constraint orders_note_check`)
+	want(t, texts(t, pool, checks), "0")
+	exec(t, pool, `alter table orders drop column note cascade`)
+	want(t, texts(t, pool, `select count(*)::text from pg_attribute where attrelid = 'orders_2026_01_01'::regclass and attname = 'note'`), "0")
+}
+
 // TestStatementTriggers: PostgreSQL gives a partition the table's row triggers and
 // leaves out those of a whole statement, so a partition could be emptied behind the
 // back of the table's guard.
@@ -563,6 +594,20 @@ func TestStatementTriggers(t *testing.T) {
 			t.Errorf("%s: %v", q, err)
 		}
 	}
+	// What a later migration does to a trigger holds for the partitions there are.
+	exec(t, pool, `create or replace trigger off before delete on payments for each statement execute function refuse();
+		alter table payments enable always trigger off; alter table payments_old disable trigger no_truncate`)
+	c.set("2026-01-11 04:00")
+	work(t, p)
+	for _, part := range []string{"payments_old", "payments_2026_01_01"} {
+		want(t, texts(t, pool, triggers, part), "Noted ON it O", "no_truncate O", "off A")
+		want(t, texts(t, pool, `select tgtype::text from pg_trigger where tgrelid = $1::text::regclass and tgname = 'off'`, part), "10") // before delete
+	}
+	const made = `select string_agg(oid::text || xmin::text, ' ' order by oid) from pg_trigger where tgrelid = 'payments_old'::regclass`
+	before := texts(t, pool, made)
+	work(t, p)
+	want(t, texts(t, pool, made), before...) // and is done once
+
 	// A statement on the table is one statement.
 	exec(t, pool, pay)
 	want(t, texts(t, pool, `select what from audit`), "payments 1")
@@ -863,6 +908,14 @@ func TestAdopting(t *testing.T) {
 	work(t, p)
 	want(t, texts(t, pool, `select name from partitions where name = 'notes_before'`))
 
+	// One that was given another name, or was put in another's place, is the same days.
+	exec(t, pool, `alter table notes attach partition notes_before for values from (minvalue) to (`+texts(t, pool, `select dated_id_floor('2026-01-10')::text`)[0]+`)`)
+	work(t, p)
+	exec(t, pool, `alter table notes_before rename to notes_old`)
+	work(t, p)
+	want(t, texts(t, pool, `select name from partitions where until_day = '2026-01-10'`), "notes_old")
+	open(t, pool, quick(), partition.WithClock(c), notes.With(monthly()))
+
 	// Rows whose dates differ stop the check, and are said.
 	pool = database(t, strings.Replace(old, "2025-01-01", "2026-01-01", 1))
 	c.set("2026-01-09 03:00")
@@ -892,6 +945,7 @@ func TestSchemaErrors(t *testing.T) {
 		{"follow of nothing", `create table orders (d date) partition by range (d); select partition_follow('orders', 'placed_at')`, "orders", `partition_follow for "placed_at"`},
 		{"follow of a number", `create table orders (d date, n int) partition by range (d); select partition_follow('orders', 'n')`, "orders", `partition_follow for "n"`},
 		{"a long name", `create table ` + long + `aaa (d date) partition by range (d)`, long + "aaa", "names longer than"},
+		{"a long column", `create table orders (d date, ` + long + `aaaa date) partition by range (d); select partition_follow('orders', '` + long + `aaaa')`, "orders", "whose check would have a name longer than"},
 		{"a long index", `create table ` + long + ` (d date) partition by range (d); select partition_while_open('` + long + `', 'waiting', '(d)')`, long, "gives the index waiting"},
 		{"not given to New", `create table orders (d date) partition by range (d); create table visits (d date) partition by range (d); select partition_follow('visits', 'd')`, "orders", "table visits is declared by a migration"},
 	} {
@@ -962,6 +1016,25 @@ func TestMakeSince(t *testing.T) {
 
 // TestMakeSinceFillsGaps: partitions that others made may leave days out.
 func TestMakeSinceFillsGaps(t *testing.T) {
+	t.Run("a day's partition isn't a month", func(t *testing.T) {
+		pool, c := database(t, `create table events (day date not null) partition by range (day);
+			create table events_a partition of events for values from ('2026-01-02') to ('2026-02-01');`), &clock{}
+		c.set("2026-01-10 12:00")
+		events := partition.Declare(table.Of("events"))
+		p := open(t, pool, quick(), partition.WithClock(c), events.With(monthly()))
+		if err := p.MakeSince(t.Context(), events, at("2023-01-01 00:00")); err != nil { // 1,097 days
+			t.Error(err)
+		}
+		// Somebody took one away, and Work hasn't seen it yet.
+		exec(t, pool, `alter table events detach partition events_2025_12_01; drop table events_2025_12_01`)
+		if err := p.MakeSince(t.Context(), events, at("2023-01-01 00:00")); err != nil {
+			t.Error(err)
+		}
+		if n := len(list(t, pool, "events")); n != 41 {
+			t.Errorf("%d partitions", n)
+		}
+	})
+
 	pool, c := database(t, `create table events (day date not null) partition by range (day);
 		create table events_a partition of events for values from ('2025-09-01') to ('2025-10-01');
 		create table events_b partition of events for values from ('2025-11-10') to ('2025-12-01');

@@ -1069,6 +1069,8 @@ var ErrSchema, ErrNotReady error
   the checks of `partition_follow` and the table's triggers in the quiet hours.
 - **Triggers that run once a statement** are put on each partition too, since PostgreSQL copies only those for each row
   and a partition can be written by its own name. `truncate` of the table fires them on the table and on every partition.
+  A change to one, or switching it off, reaches the partitions there are in the next quiet hours; dropping one takes
+  `partition_trigger_drop`.
 - **`MakeSince`** makes what is missing from a day on, before the first partition and between those there are.
 - **It needs** the tables' owner's rights, and sessions of its own: no pooler that shares one between
   transactions. PostgreSQL locks every partition of a table for a query that doesn't name the key's days, and on the sixth run of
@@ -1238,7 +1240,7 @@ Made by `tables` only (A15), and only when the default schema has a table or a v
 
 | Case | Example message |
 |------|-----------------|
-| A table or view whose name has a character outside printable ASCII, or whose `structName` is empty | `models: table "caf\u00e9": sqlc's Go name for it can't be derived` |
+| A table or view whose name has a character outside printable ASCII, or whose `structName`, in the singular, is empty (`s`) | `models: table "caf\u00e9": sqlc's Go name for it can't be derived` |
 | A variable `<Type>Table` that is already the Go name of a query or its constant, a relation, or an enum, its `Null` type or one of its constants | `models: table "note": its name's variable "NoteTable" is already a query's, a relation's or an enum's Go name` |
 | Two tables with one variable: sqlc makes names singular | `models: tables "note" and "notes" both give the variable "NoteTable"` |
 | A query whose sqlc constant hides `table` | `models: query "Table" gives sqlc the constant "table", which hides a name the tables file uses` |

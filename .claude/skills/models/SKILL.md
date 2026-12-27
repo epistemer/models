@@ -582,14 +582,15 @@ err = parts.Work(ctx) // from a job, every hour: closing runs in quiet_hours alo
 
 - **Never write a partition in a migration**, and no default one: `New` and `Work` make them.
 - **Triggers:** those that run once a statement go on each partition too (PostgreSQL copies only the others), so a guard
-  against `truncate` holds for each. Drop one with `select partition_trigger_drop('orders', 'no_truncate')`.
+  against `truncate` holds for each. Drop one with `select partition_trigger_drop('orders', 'no_truncate')`, and an index of
+  `partition_while_open` with `select partition_index_drop('orders', 'waiting')`.
 - **Give `New` every table** a migration calls `partition_follow` or `partition_while_open` for, or it returns `ErrSchema`.
 - **Every query names the key's days**, or the id: `where id = $1`, `where id >= dated_id_floor(@since)`. One that names
   only `placed_at` reads one partition and locks them all. Test each with
   `partitiontest.AtMost(t, pool, 1, func(tx pgx.Tx) error { ... })`, and each table with `partitiontest.Check(t, pool, Orders)`,
   on `migratetest.Pool`. Deferred triggers run at the end of the func and count, so it does a whole transaction's work.
 - **A row that finds no partition is refused** (23514). Before old rows are loaded: `parts.MakeSince(ctx, Orders, day)`. In
-  tests that live on another day: `partition.WithClock`.
+  tests that live on another day: `partition.WithClock`. `partition.WithLogger` says where the module logs what it did.
 - **A key that others make** (an idempotency key) is unique only within a partition: keep it in a small table of its own.
 - `ErrNotReady` from `Work` means fewer than two partitions are ready: tell somebody. A lock that wasn't given is no error.
   Nobody waits longer than about 100 ms for the module; `lock_wait` is its pause between two tries, not a lock's wait.

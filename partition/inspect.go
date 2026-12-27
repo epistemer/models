@@ -39,9 +39,19 @@ type split struct {
 type part struct {
 	name        string
 	from, until time.Time
-	state       string // "" when the module hasn't seen it yet
-	tablespace  string // "" for the database's
+	state       state
+	tablespaces []string // where it and its indexes are
 }
+
+// state is partition_state in Schema, or unseen for a partition that the
+// module hasn't recorded yet.
+type state string
+
+const (
+	unseen state = ""
+	open   state = "open"
+	closed state = "closed"
+)
 
 type follow struct{ column, typ string }
 
@@ -58,11 +68,33 @@ type trigger struct {
 // on is the SQL that puts the trigger on a partition, switched on or off as the
 // table's is.
 func (g trigger) on(part string) string {
-	q := g.before + " ON " + quote(part) + " " + g.after + ";\n"
-	if how := map[string]string{"D": "disable", "A": "enable always", "R": "enable replica"}[g.enabled]; how != "" {
-		q += fmt.Sprintf("alter table %s %s trigger %s;\n", quote(part), how, quote(g.name))
+	how := map[string]string{"O": "enable", "D": "disable", "A": "enable always", "R": "enable replica"}[g.enabled]
+	return fmt.Sprintf("create or replace trigger %s on %s %s;\nalter table %s %s trigger %s;\n",
+		strings.TrimPrefix(g.before, "CREATE TRIGGER "), quote(part), g.after, quote(part), how, quote(g.name))
+}
+
+// triggers reads those of a table or partition.
+func triggers(ctx context.Context, db interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}, table string) ([]trigger, error) {
+	rows, err := db.Query(ctx, `
+		select t.tgname, t.tgenabled::text, pg_get_triggerdef(t.oid), ' ON ' || quote_ident(n.nspname) || '.' || quote_ident(c.relname) || ' '
+		from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
+		where t.tgrelid = to_regclass($1) and not t.tgisinternal and t.tgtype & 1 = 0 order by 1`, quote(table))
+	if err != nil {
+		return nil, err
 	}
-	return q
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (g trigger, err error) {
+		var definition, on string
+		if err := r.Scan(&g.name, &g.enabled, &definition, &on); err != nil {
+			return g, err
+		}
+		var ok bool
+		if g.before, g.after, ok = strings.Cut(definition, on); !ok {
+			return g, fmt.Errorf("partition: the trigger %s of table %s can't be read: %s", g.name, table, definition)
+		}
+		return g, nil
+	})
 }
 
 // lock is a lock on a table, whose name is as SQL writes it.
@@ -168,6 +200,9 @@ func inspect(ctx context.Context, tx pgx.Tx, name string) (*split, error) {
 		if t := keyType(f.typ); t != keyDate && t != keyTime {
 			return nil, schemaErr(name, "has partition_follow for %q, which is no date or timestamptz column of it", f.column)
 		}
+		if len(f.checkName()) > 63 {
+			return nil, schemaErr(name, "has partition_follow for %q, whose check would have a name longer than PostgreSQL's 63 bytes", f.column)
+		}
 	}
 
 	rows, err = tx.Query(ctx, `select name, definition from partition_indexes where parent = $1 order by 1`, name)
@@ -188,25 +223,7 @@ func inspect(ctx context.Context, tx pgx.Tx, name string) (*split, error) {
 		}
 	}
 
-	rows, err = tx.Query(ctx, `
-		select t.tgname, t.tgenabled::text, pg_get_triggerdef(t.oid), ' ON ' || quote_ident(n.nspname) || '.' || quote_ident(c.relname) || ' '
-		from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
-		where t.tgrelid = $1 and not t.tgisinternal and t.tgtype & 1 = 0 order by 1`, oid)
-	if err != nil {
-		return nil, err
-	}
-	s.triggers, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (g trigger, err error) {
-		var definition, on string
-		if err := r.Scan(&g.name, &g.enabled, &definition, &on); err != nil {
-			return g, err
-		}
-		var ok bool
-		if g.before, g.after, ok = strings.Cut(definition, on); !ok {
-			return g, fmt.Errorf("partition: the trigger %s of table %s can't be read: %s", g.name, name, definition)
-		}
-		return g, nil
-	})
-	if err != nil {
+	if s.triggers, err = triggers(ctx, tx, name); err != nil {
 		return nil, err
 	}
 
@@ -226,17 +243,19 @@ func inspect(ctx context.Context, tx pgx.Tx, name string) (*split, error) {
 	}
 
 	rows, err = tx.Query(ctx, `
-		select c.relname, pg_get_expr(c.relpartbound, c.oid), coalesce(p.state::text, ''), coalesce(s.spcname, '')
+		select c.relname, pg_get_expr(c.relpartbound, c.oid), coalesce(p.state::text, ''),
+			(select array_agg(distinct s.spcname::text) from (select c.reltablespace union all
+					select x.reltablespace from pg_index y join pg_class x on x.oid = y.indexrelid where y.indrelid = c.oid) r (id)
+				join pg_tablespace s on s.oid = case r.id when 0 then (select dattablespace from pg_database where datname = current_database()) else r.id end)
 		from pg_inherits i join pg_class c on c.oid = i.inhrelid
 		left join partitions p on p.name = c.relname and p.parent = $2
-		left join pg_tablespace s on s.oid = c.reltablespace
 		where i.inhparent = $1 and not i.inhdetachpending`, oid, name)
 	if err != nil {
 		return nil, err
 	}
 	var bound string
 	var p part
-	_, err = pgx.ForEachRow(rows, []any{&p.name, &bound, &p.state, &p.tablespace}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&p.name, &bound, &p.state, &p.tablespaces}, func() error {
 		var err error
 		if p.from, p.until, err = s.key.bounds(bound); err != nil {
 			return schemaErr(name, "has the partition %s %s: %v", p.name, bound, err)
