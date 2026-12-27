@@ -156,13 +156,13 @@ var keys = [...]engine.Key[values]{
 	},
 	{
 		Path: "partitions.orders.close_to", Env: "TOY_PARTITIONS_ORDERS_CLOSE_TO", Flag: "partitions-orders-close-to",
-		Type: "string", Desc: "PostgreSQL tablespace that closed partitions move to; empty leaves them where they are", Mutable: true, Quote: true,
+		Type: "string", Desc: "PostgreSQL tablespace that closed partitions move to, while the whole table can stand still for minutes; empty leaves them where they are", Mutable: true, Quote: true,
 		Set:    func(v *values, raw string) error { return engine.ParseString(raw, &v.PartitionsOrdersCloseTo) },
 		IsSet:  func(v *values) bool { return v.PartitionsOrdersCloseTo != "" },
 		Show:   func(v *values) any { return v.PartitionsOrdersCloseTo },
 		Format: func(v *values) (string, error) { return v.PartitionsOrdersCloseTo, nil },
 		Kind:   "string",
-		Schema: `{"description":"PostgreSQL tablespace that closed partitions move to; empty leaves them where they are","type":"string"}`,
+		Schema: `{"description":"PostgreSQL tablespace that closed partitions move to, while the whole table can stand still for minutes; empty leaves them where they are","type":"string"}`,
 	},
 	{
 		Path: "partitions.page_visits.size", Env: "TOY_PARTITIONS_PAGE_VISITS_SIZE", Flag: "partitions-page-visits-size",
@@ -223,13 +223,13 @@ var keys = [...]engine.Key[values]{
 	},
 	{
 		Path: "partitions.page_visits.close_to", Env: "TOY_PARTITIONS_PAGE_VISITS_CLOSE_TO", Flag: "partitions-page-visits-close-to",
-		Type: "string", Desc: "PostgreSQL tablespace that closed partitions move to; empty leaves them where they are", Mutable: true, Quote: true,
+		Type: "string", Desc: "PostgreSQL tablespace that closed partitions move to, while the whole table can stand still for minutes; empty leaves them where they are", Mutable: true, Quote: true,
 		Set:    func(v *values, raw string) error { return engine.ParseString(raw, &v.PartitionsPageVisitsCloseTo) },
 		IsSet:  func(v *values) bool { return v.PartitionsPageVisitsCloseTo != "" },
 		Show:   func(v *values) any { return v.PartitionsPageVisitsCloseTo },
 		Format: func(v *values) (string, error) { return v.PartitionsPageVisitsCloseTo, nil },
 		Kind:   "string",
-		Schema: `{"description":"PostgreSQL tablespace that closed partitions move to; empty leaves them where they are","type":"string"}`,
+		Schema: `{"description":"PostgreSQL tablespace that closed partitions move to, while the whole table can stand still for minutes; empty leaves them where they are","type":"string"}`,
 	},
 }
 
@@ -319,7 +319,7 @@ func (g *partitionsOrdersGroup) PartitionsOrdersCloseAfterDays() int {
 	return g.r.cur.Load().PartitionsOrdersCloseAfterDays
 }
 
-// PartitionsOrdersCloseTo returns partitions.orders.close_to: PostgreSQL tablespace that closed partitions move to; empty leaves them where they are
+// PartitionsOrdersCloseTo returns partitions.orders.close_to: PostgreSQL tablespace that closed partitions move to, while the whole table can stand still for minutes; empty leaves them where they are
 func (g *partitionsOrdersGroup) PartitionsOrdersCloseTo() string {
 	return g.r.cur.Load().PartitionsOrdersCloseTo
 }
@@ -349,7 +349,7 @@ func (g *partitionsPageVisitsGroup) PartitionsPageVisitsCloseAfterDays() int {
 	return g.r.cur.Load().PartitionsPageVisitsCloseAfterDays
 }
 
-// PartitionsPageVisitsCloseTo returns partitions.page_visits.close_to: PostgreSQL tablespace that closed partitions move to; empty leaves them where they are
+// PartitionsPageVisitsCloseTo returns partitions.page_visits.close_to: PostgreSQL tablespace that closed partitions move to, while the whole table can stand still for minutes; empty leaves them where they are
 func (g *partitionsPageVisitsGroup) PartitionsPageVisitsCloseTo() string {
 	return g.r.cur.Load().PartitionsPageVisitsCloseTo
 }
@@ -429,7 +429,7 @@ func (u *Update) SetPartitionsOrdersCloseAfterDays(v int) {
 // ResetPartitionsOrdersCloseAfterDays removes partitions.orders.close_after_days's stored value.
 func (u *Update) ResetPartitionsOrdersCloseAfterDays() { u.e.Reset(6) }
 
-// SetPartitionsOrdersCloseTo sets partitions.orders.close_to: PostgreSQL tablespace that closed partitions move to; empty leaves them where they are
+// SetPartitionsOrdersCloseTo sets partitions.orders.close_to: PostgreSQL tablespace that closed partitions move to, while the whole table can stand still for minutes; empty leaves them where they are
 func (u *Update) SetPartitionsOrdersCloseTo(v string) {
 	u.e.Set(7, func(c *values) { c.PartitionsOrdersCloseTo = v })
 }
@@ -461,7 +461,7 @@ func (u *Update) SetPartitionsPageVisitsCloseAfterDays(v int) {
 // ResetPartitionsPageVisitsCloseAfterDays removes partitions.page_visits.close_after_days's stored value.
 func (u *Update) ResetPartitionsPageVisitsCloseAfterDays() { u.e.Reset(10) }
 
-// SetPartitionsPageVisitsCloseTo sets partitions.page_visits.close_to: PostgreSQL tablespace that closed partitions move to; empty leaves them where they are
+// SetPartitionsPageVisitsCloseTo sets partitions.page_visits.close_to: PostgreSQL tablespace that closed partitions move to, while the whole table can stand still for minutes; empty leaves them where they are
 func (u *Update) SetPartitionsPageVisitsCloseTo(v string) {
 	u.e.Set(11, func(c *values) { c.PartitionsPageVisitsCloseTo = v })
 }

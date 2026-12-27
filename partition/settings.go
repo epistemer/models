@@ -22,7 +22,7 @@ type Settings interface {
 	Size() Size          // of the partitions made from now on; those there keep theirs
 	Ahead() int          // how many are ready before their time, at least 2
 	CloseAfterDays() int // after a partition's last day; 0 closes none
-	CloseTo() string     // the tablespace that closed ones move to; "" leaves them where they are
+	CloseTo() string     // the tablespace that closed ones move to, "" for none; the whole table can wait while one moves
 }
 
 // Config are the settings that all tables share.
