@@ -443,8 +443,8 @@ Everything else takes the default written here.
 ## 10. Changed after the review (2026-12-27)
 
 Gemini Neon found three ways in which the locked text could give money back for
-something that was done. The three choices of §9 stand. The new errors that §3.6
-names are proposed as well. Changed:
+something that was done. The three choices of §9 stand. Three errors that §3.6
+needs are proposed as well: `ErrRunning`, `ErrAnswered` and `ErrOver`. Changed:
 
 1. **An answer is final** (§3.2). A `Done` that failed left the row `unknown`, so
    `Check` was asked again and could say otherwise. The state `answered` is new.
@@ -452,8 +452,8 @@ names are proposed as well. Changed:
    time. It went by the database's clock and by when the row was written, which is
    too early, and a clock can be set.
 3. **Proposed, not locked: `Op.Lag` and `saga.lag`, both optional** (§§3.1, 3.3). They
-   add to the locked API, so epistemer decides. `Within` meant both
-   how long the app waits and how long the other side may still act.
+   add to the locked API, so epistemer decides. `Within` meant both how long the app
+   waits and how long the other side may still act.
 
 And found on the way: "never heard of it" is not believed after `saga.ask_for`, since
 the other side may have forgotten. The review's smaller points are in the text where
