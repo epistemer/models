@@ -412,7 +412,7 @@ func TestViewsRefusals(t *testing.T) {
 		{"view outside ASCII", in(table("caf\u00e9_view", "id"), "", ""), "models: view \"caf\u00e9_view\": sqlc's Go name for it can't be derived"},
 		{"column outside ASCII", in(table("order_view", "pr\u00e9nom"), "", ""), "models: view \"order_view\" column \"pr\u00e9nom\": sqlc's Go name for it can't be derived"},
 		{"view with no columns", in(table("empty_view"), "", ""), `models: view "empty_view" has no columns`},
-		// zp's casing keeps these apart (Id, ID), so only views sees them.
+		// The keys' casing keeps these apart (Id, ID), so only views sees them.
 		{"two columns, one field", in(table("dup_view", "id", "ID"), "", ""), `models: view "dup_view": columns "id" and "ID" both give the field "ID"`},
 		{"two views, one type", in(table("id_view", "x")+", "+table("ID_view", "x"), "", ""), `models: views "id_view" and "ID_view" both give sqlc the Go type "IDView"`},
 		{"query named like the method", in(table("order_view", "id"), "", `{"name": "ListOrderView"}`), `models: query "ListOrderView" clashes with the listing method of view "order_view"`},
