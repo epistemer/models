@@ -3,7 +3,7 @@ module github.com/epistemer/models/partition
 go 1.26.0
 
 require (
-	github.com/epistemer/models v0.8.0
+	github.com/epistemer/models v0.10.0
 	github.com/jackc/pgx/v5 v5.9.2
 )
 
@@ -15,6 +15,6 @@ require (
 	golang.org/x/text v0.29.0 // indirect
 )
 
-// The package table is released with this module's first tag: until then the
-// root is the one beside it.
+// For work in this repository: the root is the one beside it. An app that
+// requires this module doesn't see a replace, and gets the version above.
 replace github.com/epistemer/models => ../

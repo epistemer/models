@@ -213,7 +213,7 @@ and the order: making and closing first.
 | ☑ | M13.1 | The generator `tables` and the package `table` ([§4.11](interface.md#411-the-tables-file-and-package-table-a15)) | S | Golden files, each refusal has a test, the names are the migrated database's |
 | ☑ | M13.2 | `partition`, first half: `Schema`, `Declare`, `New`, `Work`, `MakeSince` ([§4.12](interface.md#412-package-partition-a15)) | L | Tests on PostgreSQL 16 and 18: three kinds of key, a size that changes, readers and writers that hold a lock, servers that start together, an old table adopted, each `ErrSchema` |
 | ☑ | M13.3 | `partitiontest` and `partitionschema` | S | `examples/shop` uses them from the migration on |
-| ☐ | M13.4 | A cross-model review, and the tags: the root's first, then `partition/v0.1.0` without its `replace`, then `partition/partitionschema/v0.1.0` | S | Tags pushed |
+| ☐ | M13.4 | A cross-model review, and the tags `v0.10.0`, `partition/v0.1.0` and `partition/partitionschema/v0.1.0`, on one commit | S | Tags pushed, and an app outside this repository builds with them |
 | ☐ | M13.5 | Second half: leaving to a file, the proof, coming back | L | When an app has a table that needs it |
 
 ## After v0.3.0 (backlog)

@@ -11,7 +11,7 @@ require (
 )
 
 require (
-	github.com/epistemer/models v0.8.0 // indirect
+	github.com/epistemer/models v0.10.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
@@ -28,6 +28,7 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
+// For work in this repository; an app gets the versions above.
 replace (
 	github.com/epistemer/models => ../../
 	github.com/epistemer/models/partition => ../
