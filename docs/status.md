@@ -3,6 +3,31 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-27: a filter keeps what it was asked with (A14, from its review)
+
+- **Found by the review of A14 (#39),** each proved with a failing test, then
+  fixed:
+  - `Where` read the caller's slice each time its listing ran, so a program that
+    used the slice again changed a listing that it had already narrowed;
+  - an `Only` made with a pointer or with bytes read them when its listing ran,
+    while `Only.Value()` said what they were when it was asked;
+  - a value whose pointer alone is a `driver.Valuer` went to the driver without
+    the method, so rows were compared with the number underneath.
+- **How they got in:** the value was read twice, once for `Value()` and once by
+  the driver, and only the first reading was looked at. `Field`, where the
+  reader comes from, reads a row there and then, so it never had to keep one.
+- **Why nothing caught them:** the test for a pointer asserted that the filter
+  held that very pointer. No test changed a variable after asking, and the types
+  whose pointer writes them were tested with `Field` alone.
+- **Now:** `Only` makes its own copy first, and both readings are of that copy.
+  `TestOnlyKeepsWhatItWasGiven`, and a value written by its pointer against
+  PostgreSQL.
+- **Also from the review:** nil bytes, text that isn't a number, an integer over
+  an `int64`'s, an enum column with no options and a zero `Only` panic where
+  they are asked; an option whose value isn't its own text is written as its
+  value; a listing by hand that takes a nil `Source` can't lose its filters.
+- **Next:** a second look, then the tag `v0.9.0`.
+
 ## 2026-12-26: every migration run is kept, and `Up` can run a skipped one (A13)
 
 - **Decided by you:** every run is stored ("it should store all the runs instead

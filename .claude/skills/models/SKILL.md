@@ -208,7 +208,8 @@ type Q interface { models.Querier; models.Listings }
   `column.Only[Row]`; take `...column.Only[Row]` in a helper that narrows one
   view, never a column's name. A value of another kind, a null or an unknown
   option panics there, so never pass what a person typed. `Only.Filter()` is the
-  `listing.Filter` for a `Query` built by hand.
+  `listing.Filter` for a `Query` built by hand, and `Only.Value()` the value as
+  a cell has it. An `Only` copies its value when it is asked.
 - Package `github.com/epistemer/models/listing`: `Query`, `Filter`, `Op`
   (`Eq Ne Lt Le Gt Ge`, and `Has` for an array), `Sort`, `Build` (for generated code), `ErrQuery`,
   `Source` (`ListingQuery() Query`; a table implements it with its own

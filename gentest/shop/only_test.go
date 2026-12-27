@@ -1,6 +1,7 @@
 package shop_test
 
 import (
+	"database/sql/driver"
 	"fmt"
 	"slices"
 	"testing"
@@ -76,10 +77,20 @@ func TestListingWhereOfEachKind(t *testing.T) {
 		"Ref, in text": c.Ref.Is("123e4567-e89b-12d3-a456-426614174000"), "Price, in digits": c.Price.Is("19.99"),
 		"Seen, in Go's type": c.Seen.From(time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)), "State, in Go's type": c.State.Is(shop.OrderStatusPaid),
 		"Medium, a Go integer": c.Medium.From(2), "Score, a Go number": c.Score.From(1.25),
+		"ID, by its address": c.ID.Is(&bear.ID), "Price, whose pointer writes it": c.Price.Is(hundredths(1999)),
+		"Day, in Go's type": c.Day.Is(time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)), "At, in Go's type": c.At.Is(time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)),
 	} {
 		one(name, only)
 	}
 	if v := fmt.Sprint(c.Price.Is(bear.Price).Value().Text); v != "19.99" {
 		t.Errorf("the price's value is %s", v)
 	}
+}
+
+// hundredths writes itself as a number by its pointer alone; the driver would
+// write 1999 for the value.
+type hundredths int64
+
+func (h *hundredths) Value() (driver.Value, error) {
+	return fmt.Sprintf("%d.%02d", int64(*h)/100, int64(*h)%100), nil
 }

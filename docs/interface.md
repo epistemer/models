@@ -662,9 +662,16 @@ What an `Only` takes (A14) is what `Field` reads for the column's kind, by the
 two tables below, or for a `Many` column its `Elem`'s; and for an enum an
 `option.SelectOption`, or what the driver writes as text, that is one of the
 column's `Options`. The driver gets the value itself, but for an option that
-isn't a string type, whose `Value()` it gets. Any other value panics where it
+isn't its `Value()` as a string, which it gets. Any other value panics where it
 is asked, with the column's name: another kind, a null, an unknown option, `Has`
-on a column of one value and any other question on one of many.
+on a column of one value and any other question on one of many. So do text that
+isn't a number for a `Number`, and an unsigned integer over an `int64`'s.
+
+An `Only` keeps a copy of its value, and `Where` of its `Only`s, so neither
+changes with the variables that a program asked with. The driver gets what a
+pointer points to, or a pointer to the copy where only the pointer is a
+`driver.Valuer`. `Where` panics without a listing method and on a zero `Only`,
+and the method it returns panics on a nil `Source`.
 
 What `Of` takes from `get` (A11), or a pointer to it, whose nil is null:
 

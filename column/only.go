@@ -2,8 +2,12 @@ package column
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math"
 	"reflect"
+	"slices"
+	"strconv"
 
 	"github.com/epistemer/models/listing"
 	"github.com/epistemer/models/option"
@@ -18,6 +22,9 @@ import (
 // value that its column can't hold: one of another kind, a null, or an option
 // that the column's enum doesn't have. What a person typed is a table
 // package's to check.
+//
+// An Only keeps a copy of its value, so it stays what was asked when a variable
+// that it was asked with changes.
 type Only[R any] struct {
 	_      [0]func(R) // an Only of other rows doesn't convert to it
 	filter listing.Filter
@@ -72,29 +79,37 @@ func (c Column[R]) only(what string, op listing.Op, v any) Only[R] {
 // an option that isn't text, which is written as its value.
 func (c Column[R]) read(what string, kind Kind, v any) (Value, any) {
 	at := fmt.Sprintf("column: %s on %q", what, c.Name)
-	rv := reflect.ValueOf(v)
-	if !rv.IsValid() || rv.Kind() == reflect.Pointer && rv.IsNil() {
+	own, ok := ownCopy(v)
+	if !ok {
 		panic(at + ": a null, which nothing equals")
 	}
-	o, isOption := v.(option.SelectOption)
+	v = own.Interface()
+	if !own.Type().Implements(valuerType) && own.Addr().Type().Implements(valuerType) {
+		v = own.Addr().Interface() // the driver has to find the method
+	}
+	o, isOption := own.Interface().(option.SelectOption)
+	if !isOption {
+		o, isOption = own.Addr().Interface().(option.SelectOption)
+	}
 	if kind != Enum || !isOption {
 		as := kind
 		if kind == Enum {
 			as = Text // an option's value, or what the driver writes for one
 		}
-		is := readAs(at, as, rv)
+		is := readAs(at, as, own)
 		if is.Null {
 			panic(at + ": a null, which nothing equals")
 		}
 		if kind != Enum {
+			refuseUnheld(at, kind, is, own)
 			return is, v
 		}
 		o = option.Static(is.Text, is.Text)
-	} else if reflect.Indirect(rv).Kind() != reflect.String {
-		v = o.Value() // the driver can't write it
+	} else if own.Kind() != reflect.String || own.String() != o.Value() && !own.Type().Implements(valuerType) {
+		v = o.Value() // the driver can't write it, or would write its other name
 	}
 	name := o.Value()
-	if len(c.Options) == 0 { // a column built by hand need not say them
+	if c.Options == nil { // a column built by hand need not say them
 		return Value{Enum: o}, v
 	}
 	for _, has := range c.Options {
@@ -103,6 +118,42 @@ func (c Column[R]) read(what string, kind Kind, v any) (Value, any) {
 		}
 	}
 	panic(fmt.Sprintf("%s: %q, which isn't one of its options", at, name))
+}
+
+// ownCopy is what v is or points to, copied to where nobody else writes: an
+// Only is asked once, and its listing may run later. ok is false for a null.
+func ownCopy(v any) (own reflect.Value, ok bool) {
+	rv := reflect.ValueOf(v)
+	for rv.Kind() == reflect.Pointer {
+		rv = rv.Elem() // no Value for a nil one
+	}
+	if !rv.IsValid() {
+		return own, false
+	}
+	own = reflect.New(rv.Type()).Elem()
+	if rv.Kind() != reflect.Slice {
+		own.Set(rv)
+		return own, true
+	}
+	if rv.IsNil() {
+		return own, false
+	}
+	own.Set(reflect.AppendSlice(reflect.MakeSlice(rv.Type(), 0, rv.Len()), rv))
+	return own, true
+}
+
+// refuseUnheld panics on a value that a [Value] would hold as another one:
+// digits that aren't a number, and an integer over int64's.
+func refuseUnheld(at string, kind Kind, is Value, own reflect.Value) {
+	writes := own.Addr().Type().Implements(valuerType)
+	switch {
+	case kind == Number && (is.Text != "" || own.Kind() == reflect.String && !writes):
+		if _, err := strconv.ParseFloat(is.Text, 64); errors.Is(err, strconv.ErrSyntax) {
+			panic(fmt.Sprintf("%s: %q, which isn't a number", at, is.Text))
+		}
+	case kind == Integer && own.CanUint() && !writes && own.Uint() > math.MaxInt64:
+		panic(fmt.Sprintf("%s: %d, which is more than an integer holds", at, own.Uint()))
+	}
 }
 
 // readAs reads rv as [Field] reads a field of its type.
@@ -121,22 +172,27 @@ func readAs(at string, kind Kind, rv reflect.Value) Value {
 //	paid := column.Where(q.ListOrderView, models.OrderViewColumns.State.Is(models.OrderStatePaid))
 //	rows, n, err := paid(ctx, listing.Query{Limit: 20})
 //
-// An Only of another view's column doesn't compile.
+// An Only of another view's column doesn't compile. Where panics without a
+// listing method and on an Only that no column made, and what it returns
+// panics on a nil Source, as the listing method does.
 func Where[R any](list func(context.Context, listing.Source) ([]R, int64, error), only ...Only[R]) func(context.Context, listing.Source) ([]R, int64, error) {
 	if list == nil {
 		panic("column: Where needs a listing method")
 	}
+	narrow := make([]listing.Filter, len(only)) // a copy: the caller may reuse only
+	for i, o := range only {
+		if o.filter.Column == "" {
+			panic("column: Where: an Only that asks nothing; a column's methods make one")
+		}
+		narrow[i] = o.filter
+	}
 	return func(ctx context.Context, src listing.Source) ([]R, int64, error) {
 		if src == nil {
-			return list(ctx, nil) // whose own message names it
+			_, _, _ = list(ctx, nil) // a generated method panics, and names itself
+			panic("column: Where: src is nil")
 		}
 		q := src.ListingQuery()
-		filters := make([]listing.Filter, 0, len(q.Filters)+len(only))
-		filters = append(filters, q.Filters...)
-		for _, o := range only {
-			filters = append(filters, o.filter)
-		}
-		q.Filters = filters
+		q.Filters = slices.Concat(q.Filters, narrow)
 		return list(ctx, q)
 	}
 }
