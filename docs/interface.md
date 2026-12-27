@@ -1853,13 +1853,18 @@ as before, and the root module requires nothing new.
 - **`tables`**, a fifth generator, and the package `table`: "A generator of its own", and not a part of `views`.
 - **`partition`, `partitiontest` and `partitionschema`:** the first half of the design, making and closing partitions.
 
+Added by what building it showed, and **locked by epistemer on 2026-12-27** ("Lock them"):
+
+- **`MakeSince`,** the setting **`quiet_zone`,** and in SQL **`partition_index_drop`, `partition_trigger_drop` and
+  `partition_forget`.**
+- **`Declare` takes the table alone.** The rule of when a partition may leave (`MayLeave`) comes with leaving. The
+  upgrade then doesn't compile until an app has said it for each table, which is meant.
+- **`lock_wait` is the pause between two tries** for a lock, and not how long one is waited for.
+
 Decided while building it, by Claude as owner; each can be overturned:
 
 - **The variable is sqlc's type and `Table`,** as `<Type>Columns` is, and not the label's name, which loses
   `table_prefix`.
-- **`Declare` takes the table alone.** The rule of when a partition may leave (`MayLeave`) comes with leaving. The
-  upgrade then doesn't compile until an app has said it for each table, which is meant.
-- **Added to the design:** `MakeSince`, `WithClock`, `WithLogger`, `SchemaDown`, the setting `quiet_zone`, and
-  `partition_index_drop`, `partition_trigger_drop` and `partition_forget` in SQL.
+- **`WithClock`, `WithLogger` and `SchemaDown`,** which the design didn't have.
 - **`AtMost` counts locks,** so a query that names only a column of `partition_follow` fails it: PostgreSQL reads one
   partition for it and locks them all.

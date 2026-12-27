@@ -25,6 +25,7 @@ taken for you, what's next, and what's waiting on you.
   write the tables its foreign keys point at; everybody who writes queued behind a step that waited for one long
   transaction; `MakeSince` left gaps between partitions. The tests had known foreign keys in
   one direction alone, and triggers not at all.
+- **Locked by you on 2026-12-27:** the five additions that building it needed (partition.md §11), "Lock them".
 - **Next:** the cross-model review, then the tags (roadmap M13.4). The second half waits for an app that needs it.
 
 ## 2026-12-22: columns that hold several values (A12)
