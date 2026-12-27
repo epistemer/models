@@ -303,23 +303,37 @@ another month by the column the table is split by didn't notice. Those that name
 name only a column that follows it, since PostgreSQL locks every month before it reads the checks. So it waits
 for the quiet hours.
 
-**Leaving** (*later*). Every step can be cut off and is gone on with by the next run.
+**Leaving** (*later*). Every step can be cut off and is gone on with by the next run. A month isn't left read only by one that was
+cut off: the next run, at any hour, goes on or takes the triggers of step 2 away.
 
 1. Ask `MayLeave`, and whether rows elsewhere still refer to this month: PostgreSQL
    refuses to detach it then. A table that refers to another leaves first.
-2. Close it to writers, with a trigger on this month alone. Taking a right away isn't enough:
-   writes through the parent don't look at it.
+2. Close it to writers, with triggers on this month alone, for its rows and for `truncate`. Taking a right away
+   isn't enough: writes through the parent don't look at it. **Then ask `MayLeave` again,** since a late change may have
+   come in before the triggers.
 3. Copy it out in the order of its key, in parts of at most 1 GiB, each with its SHA-256,
-   and a manifest: the table, the span, the columns and their types, the rows.
+   and a manifest: the table and its oid, the span, the rows, and each column's number, name and type. Columns that PostgreSQL
+   works out itself are left out.
 4. **Prove it.** Open the files from the store, load them into a table beside it, and
-   compare every row both ways. A sum of the file alone proves that it was kept,
-   not that it can be read back.
-5. `detach partition concurrently`, which blocks nobody. Cut off, it stays "pending", and
-   the next run finishes it.
-6. Keep the detached table for seven days, then drop it.
+   compare every row both ways, as text and with `except all`: plain `except` takes three equal rows for one, and has no
+   answer for `json`. A sum of the file alone proves that it was kept, not that it can be read back.
+5. Look whether the month is still the one that was copied. A migration fires no trigger, so its columns are compared,
+   and the number of its file on disk (`pg_relation_filenode`), which every rewrite and `truncate` changes. If it isn't, go back
+   to 3. Then `detach partition concurrently`, and look once more before the month counts as gone. Cut off, it stays
+   "pending", and the next run finishes it.
+6. Keep the detached table for seven days. Then read the files from the store again, and only if they are whole drop it.
 
-**Coming back** (*later*) is 4 and an attach. Unchanged, the month leaves again with the file
-it has; changed, it gets a new file, and the old one is kept.
+**What detaching holds up.** Nobody, if no foreign key points at the table. If one does, PostgreSQL reads the whole table
+that refers to it, and holds up its writers meanwhile: 0.6 s for 4 million rows, with or without an index, on
+versions 14 to 18. It is one more reason to let such a table stay, and step 5 waits for the quiet hours.
+
+**Coming back** (*later*) is 4 and an attach. While the month is back, a trigger notes the first change of its rows.
+Without one, and with the columns that its file has, it leaves again with that file; otherwise it gets a new file, and
+the old one is kept.
+
+**One way to write a value.** `copy` writes a date, an interval, a `bytea` or a float by the session's own settings, so one file could mean
+two things: `01/02/2026`. Copying out, proving and loading all set them the same (ISO dates, UTC, hex, every digit,
+UTF-8), and the manifest says how.
 
 **The format** is PostgreSQL's own `copy` text, gzipped. 9 million rows went out in 11 s, and
 were loaded again and compared in 21 s. It is
@@ -335,9 +349,16 @@ This is why `leave_after_days` starts at never:
 - **Queries don't know.** A list, a total or a search just doesn't find the rows.
   `Holding` tells a page "in the archive since May" for one id; a total over
   all time must come from figures kept elsewhere.
-- **Migrations don't reach it.** A column added later takes its default when the month
-  comes back; one dropped is left out. One whose type changed stops it with `ErrShape`, and
-  the list shows at every start which months that is true of.
+- **Migrations don't reach it.** The manifest has each column's number in PostgreSQL, which a new name doesn't change
+  and no other column is given. So a column that was renamed comes back under its new name, one that was dropped is left
+  out, and one that was added takes its default, or null. What can't be told stops the month from coming back, with
+  `ErrShape`: a type that changed, a new column that must have a value and has no fixed default, or a column
+  that isn't found by its name in a table that was made anew, whose numbers begin again. The list shows at every start which
+  months that is true of.
+- **What a migration fills in, it doesn't fill in there.** A new column that it filled for the old rows is empty in a month
+  that was away.
+- **The rest may have moved on.** A row that it refers to may be gone, a check may be stricter, an enum may lack a value.
+  The attach fails then, the error says on what, and the month stays in its file.
 - **Its files are the only copy** once the backups from before it left are gone. They need a
   backup of their own, and nothing deletes them.
 
@@ -347,8 +368,8 @@ A base backup plus the log (WAL) goes back to any moment as before, since what a
 and where its file is are rows in the same database:
 
 - Back to before it left: its rows are there, and the file is one nobody needs.
-- Back to after: the database says "gone", and the file must exist. So the files are
-  copied off **before** step 5, and restored with the uploads.
+- Back to after: the database says "gone", and the file must exist, so the files are restored with the
+  uploads. Their own backup has the days of step 6 for it: until then the rows are in the database, and in its backups.
 - A closed month is still in every base backup. Only leaving makes the backup smaller, or an
   incremental one (PostgreSQL 17 and later), which skips what didn't change.
 
@@ -405,11 +426,12 @@ is shared, and once it is full every transaction fails. Measured with one connec
 - **Months, not days.** Ten years of days would be 3,650. The module offers no day, and weeks only for a table that
   is let go early.
 - **`max_locks_per_transaction = 1024`** (it starts at 64) goes in the app's deployment notes, and `New` logs a
-  warning when all partitions and their indexes, times the pool's connections, wouldn't fit.
+  warning when all partitions and their indexes, times the pool's connections, wouldn't fit. The room is shared: that many for each connection that PostgreSQL allows, and one
+  may take more than its part.
 - **Not `force_custom_plan` for everything.** It takes away that sixth run, but in the wide trial of §3 it cost 22% of the
   speed. It belongs on a function or trigger that runs for each row and names its month.
-- A query that must look at every month (a search by a reference) works, and gets slower by about a hundredth of a
-  millisecond a month.
+- A query that must look at every month (a search by a reference) works, and gets slower by two or three hundredths
+  of a millisecond a month.
 
 ## 8. Splitting a table that is already large
 
@@ -422,7 +444,8 @@ table becomes the first partition, from the beginning to today.
 2. Add the check that all old ids are below today's, `not valid`, then validate it (0.25 s).
 3. **One transaction, 0.26 s:** drop the foreign keys that point here, rename the table, make the partitioned
    one with the same indexes, attach the old table (its own indexes are taken over, none is built), attach this
-   month's, make the views again, and add the foreign keys back `not valid`.
+   month's, make the views again, and add the foreign keys back `not valid`. Where the table that refers here is split itself, PostgreSQL takes
+   `not valid` only from 18 on; before that, the key is checked at once, and its writers wait.
 4. While the app runs: validate the foreign keys (0.2 s).
 
 Tried on a table with a million wide rows and 23 indexes, 18 of them taken over; and before on 3 million narrow ones,
