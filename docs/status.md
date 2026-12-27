@@ -12,6 +12,11 @@ taken for you, what's next, and what's waiting on you.
   a job (`jobs.WhenFailed`, `messages.Deliver`: one addition to each).
 - **Locked by you the same day,** with the three choices of its §9: the home, one
   operation at a time, and the two additions.
+- **Reviewed** by Gemini Neon on 2026-12-27: three ways to give money back for
+  something that was done, all in the text only, all fixed (§10). One optional field
+  is new, `Op.Lag`. How they got in: the first model had one process, no other side
+  that acts late or forgets, and a `Done` that never fails, so nothing tried them. A
+  second model now does.
 - **Next:** the two additions, in their own repositories. The module itself
   comes later, after a spike with two overlapping processes.
 

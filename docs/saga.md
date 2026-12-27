@@ -40,8 +40,8 @@ ever. The addition, an amendment to jobs:
 ```go
 // WhenFailed is called when a run of k's fails for good or expires, in the
 // transaction that writes that outcome (pgx.Tx(ctx)): both are kept, or neither.
-// State has the phase and the last error. An error from f leaves the job as it
-// was, and it is tried again after jobs.retry.max_backoff.
+// State has the phase and the last error. If f fails, the run's end isn't written:
+// after jobs.retry.max_backoff only f is called again, never the tasks.
 func (j *Jobs) WhenFailed(k Kind, f func(ctx context.Context, r Run, s State) error)
 ```
 
@@ -97,10 +97,10 @@ j.WhenFailed(LinkMail, func(ctx context.Context, r jobs.Run, s jobs.State) error
 package saga // import "github.com/epistemer/models/saga"
 
 // Declared once, at package level: the name, what goes out and what comes back.
-var Charge = saga.Declare[OrderID, Receipt]("shop.charge")
+var Charge = saga.Declare[AttemptID, Receipt]("shop.charge")
 
 // Said once, where the app is put together.
-Charge.Handle(sagas, saga.Op[OrderID, Receipt]{
+Charge.Handle(sagas, saga.Op[AttemptID, Receipt]{
 	Do:     shop.charge,   // the call: made at most once, with no transaction open
 	Check:  shop.askBank,  // asks what became of it, as often as it takes
 	Done:   shop.paid,     // a transaction: it was done
@@ -108,12 +108,12 @@ Charge.Handle(sagas, saga.Op[OrderID, Receipt]{
 })
 
 // Used.
-var charge saga.Ticket[OrderID, Receipt]
+var charge saga.Ticket[AttemptID, Receipt]
 err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) (err error) {
-	if err = shop.hold(ctx, tx, order); err != nil { // the money is held, the order is there
+	if attempt, err = shop.hold(ctx, tx, order); err != nil { // the money is held, the attempt is there
 		return err
 	}
-	charge, err = Charge.Begin(ctx, tx, order.Key(), order.ID)
+	charge, err = Charge.Begin(ctx, tx, attempt.Key(), attempt.ID) // a second try with another card is another attempt
 	return err
 })
 if err != nil {
@@ -138,8 +138,9 @@ type Op[In, Out any] struct {
 	Close   func(ctx context.Context, c Call, in In) (Out, error)              // §3.3
 	Unknown func(ctx context.Context, tx pgx.Tx, in In, out Out, why error) error // each time nobody knows yet: "pending"
 	Within  func(ctx context.Context, in In) (time.Duration, error)            // how long Do may take; else saga.within
+	Lag     func(ctx context.Context, in In) (time.Duration, error)            // how long after that the other side may still act on it; else saga.lag
 	Group   func(in In) string                                                 // who is called: one that hangs holds up only its own
-	Config  Config                                                             // times of its own; else the app's
+	Config  Config                                                             // times of its own; else the app's. Getters, read each time: admins may change them
 }
 
 // Call names the operation to the other side.
@@ -170,10 +171,17 @@ nobody knows**. A failure has to be said:
 A forgotten case is therefore an operation that waits, never money given back
 for something that was charged.
 
-`Done` may not refuse: the thing has happened. A record that changed meanwhile
-(an account that was closed, a limit that was lowered) is `Done`'s to deal with.
-If it returns an error, the answer is kept in the row, and the next sweep asks
-`Check` again and tries once more; staff are told at once.
+`Do` runs on a context of its own: a customer who closes the page ends neither the
+call nor the transaction that writes its answer. An error from `Within` or `Lag` is
+no answer either: `Do` isn't called, and "never heard of it" isn't believed.
+
+**An answer is final.** Once `Do` or `Check` has said that it was done, or refused,
+nobody is asked again and nothing can turn it round. `Done` may not refuse: the
+thing has happened. A record that changed meanwhile (an account that was closed, a
+limit that was lowered) is `Done`'s to deal with. If `Done` or `Failed` returns an
+error, the row becomes `answered`, with the answer in it, and each sweep calls that
+same function again with the same answer. Staff are told at once. `Refuse` of an
+operation that was done is `ErrAnswered`.
 
 ### 3.3 When "never heard of it" may be believed
 
@@ -181,44 +189,68 @@ A side that was called a moment ago may still say that it knows nothing, and
 charge a second later. So `ErrAbsent` counts as a refusal only once the call can't
 be on its way any more:
 
-- `Within` after the call **ended**, not after it began or after the row was
-  made. If the other side says a longer time now than it did then, the longer
-  one counts.
-- Measured by time that really passed (Go's monotonic clock), not by the
-  computer's clock, which can be set.
-- After a restart nobody remembers when a call ended, but every one began before
-  the server did, so the time is counted from the start.
+- **`Lag` after the call ended**, not after it began or after the row was made.
+  `Within` and `Lag` are two times: the first is how long the app waits for an
+  answer, the second how long a request that it stopped waiting for may lie in a
+  queue on the other side. If the other side says a longer time now than it did
+  then, the longer one counts.
+- Measured by time that really passed (Go's monotonic clock), not by a clock that
+  can be set, neither the computer's nor the database's.
+- A process knows when its own calls ended. For a row that **another process**
+  called, one that died or one that still runs beside this one, it counts from when
+  it first saw the row as `called`, and waits `saga.step` + `Within` + `Lag`: the
+  call may only just be starting (§3.5).
+- **Not for ever.** Most sides forget a request after some days, and then "never
+  heard of it" says nothing. Once `saga.ask_for` has passed since the call, it isn't
+  believed any more, whoever asks: the operation is stuck, and a person decides.
+  A restart may lie in between, so this one time goes by the database's clock. A few
+  minutes don't matter to it: an app sets it well below what the other side keeps.
 
 Some sides can be made to promise that they never will: `Close` closes the call's
 key there. Where it is given, "never heard of it" is never believed by itself:
 `Close` is called after that time, and its answer counts. Where one kind calls
 several sides and only some can promise it, `Close` returns `saga.ErrCantClose`
-for the others, and the time alone decides.
+for the others, and the time alone decides. What `Close` answers:
+
+| Returned | It means | Then |
+|---|---|---|
+| `out, nil` | it was done after all | `Done` |
+| `saga.Refused(err)` | the key is closed, and it never will be | `Failed` |
+| `saga.ErrCantClose` | this side has no closing. The row keeps it | §3.3's times decide |
+| any other error | unknown | ask later |
 
 ### 3.4 What is stored, and when
 
 One table, `sagas`, whose SQL the package ships as `counter` does
-(`const Schema`), and a view for the staff's list.
+(`const Schema`), and a view, `sagas_view`, for the staff's list.
 
 | Moment | Row | A stop right after it |
 |---|---|---|
 | `Begin`, in the app's transaction | `begun`: kind, key, in, the idempotency key | nothing was sent: `Failed` runs |
-| just before `Do`, a transaction of its own | `called`, with when and by when it must be over. If this can't be written, or the row isn't `begun` any more, `Do` isn't called | it may have been sent: `unknown`, and asked about |
-| `Do` or `Check` answered: one transaction with `Done` or `Failed` | `done` or `failed` | it is over |
+| just before `Do`, a transaction of its own | `called`, with when. If this can't be written, or the row isn't `begun` any more, `Do` isn't called | it may have been sent: `unknown`, and asked about |
+| `Do`, `Check` or `Close` answered: one transaction with `Done` or `Failed` | `done` or `failed` | it is over |
 | no clear answer, one transaction with `Unknown` | `unknown`, and when to ask next | asked again |
-| `Done` returned an error | `unknown`, with the answer kept | tried again |
+| `Done` or `Failed` returned an error | `answered`, with the answer | the same function, with the same answer |
+
+A `begun` row is left alone until `saga.step` after a sweep first saw it, since its
+`Run` may be about to start. If the sweep wins all the same, `Run` finds the row no
+longer `begun`, makes no call and returns `Failed`.
 
 The transaction after `Do` is tried again for `saga.step` when the database is
-away. After that a log line names the operation, never what was answered.
+away. After that a log line names the operation, never what was answered, and the
+answer stays in memory: this process's sweeps go on trying to write it, and ask
+nobody. Only if the process stops too is the answer lost, and then `Check` is asked.
 
 - **In** is JSON, at most 4 KiB, and best an id. A field tagged `json:"-"` is there
   for `Do` in the process that began it and is never stored: a password, say. After
   a stop it is gone, and since such an operation is never repeated, it isn't
   missed.
-- **Out** is kept only while `Done` couldn't take it. Its own `MarshalJSON` leaves
-  out what may not be written down.
+- **Out** is kept only while `Done` couldn't take it. It is JSON too: what may not be
+  written down is tagged `json:"-"`, and `Done` has to manage without it, since it may
+  get the answer back from the row.
 - `(kind, key)` is unique. A second `Begin` is `ErrBegun`, so a double tap can't
-  make two.
+  make two. The key names one try: an order that may be paid with another card after
+  a refusal has a key for each attempt.
 
 ### 3.5 Asking later
 
@@ -226,22 +258,33 @@ away. After that a log line names the operation, never what was answered.
 app registers it as an `Every` job, as it does auth's `Sweep`. So saga doesn't
 import jobs, and the rule that only messages does (jobs D16) stands. Groups are
 asked side by side; within a group one after the other, and a group whose side
-doesn't answer in time waits for the next sweep. A sweep that waits for a slow
-side keeps its job running meanwhile (§4), so an app with many sides gives it a
-runner of its own.
+doesn't answer in time waits for the next sweep. A sweep leaves alone the calls that
+its own process is making. One that waits for a slow side keeps its job running
+meanwhile (§4), so an app with many sides gives it a runner of its own. The sweep
+works through the pool and never in the job's transaction, which stays open and
+empty: that costs a connection and holds nothing back in the database.
 
 **Two processes.** An app runs as one, but two overlap for a moment while a new
-release starts. Each change of a row is conditional on its state and made under
-its lock, so two can't end one operation twice. A row says which process made
-its call. For another process's row the database's clock decides, by the time
-written before the call, and a call that starts more than `saga.step` after that
-time was written isn't made.
+release starts. Each change of a row is conditional on its state and made under its
+lock, so two can't end one operation twice. A row says which process made its call.
+Two rules keep the other one from believing "never heard of it" too soon:
+
+- A call that would start more than `saga.step` after its row was written, by the
+  calling process's monotonic clock, isn't made.
+- The other process counts `saga.step` + `Within` + `Lag` from when it first saw the
+  row, by its own. It saw the row after it was written, so by then the call has
+  started or never will, has ended, and is no longer on its way.
+
+Neither rule compares one clock with another. A computer that sleeps between the write and the
+call isn't covered: its monotonic clock sleeps too.
 
 ### 3.6 Staff
 
 An operation is **stuck** when it is unknown for longer than `saga.stuck_after`,
-can't be asked about, has an answer that `Done` can't take, was done after it had
-been taken for failed, or is of a kind that this release doesn't handle.
+can't be asked about, has an answer that `Done` or `Failed` can't take, was said to
+be unknown to the other side only after `saga.ask_for`, was done after it had been
+taken for failed, or is of a kind that this release doesn't handle. A stuck one is
+never deleted by `saga.retention`.
 `saga.WithStuck(f)` tells the app once, in the transaction that finds it, and the
 view lists them for a page.
 
@@ -252,20 +295,34 @@ err = Charge.Refuse(ctx, tx, sagas, key, why)      // it wasn't: Failed runs
 state, err = Charge.Close(ctx, sagas, key)         // before a Refuse, where the operation has a Close
 ```
 
+| The row is | `Ask`, `Close` | `Settle` | `Refuse` |
+|---|---|---|---|
+| `begun`, `called` | `ErrRunning` | `ErrRunning` | `ErrRunning` |
+| `unknown` | yes | yes | once it can't happen any more |
+| `answered` | `ErrAnswered` | if it was done: tries `Done` again | if it was refused: tries `Failed` again |
+| `done` | `ErrOver` | `ErrOver` | `ErrOver` |
+| `failed` | `Ask` only: a success found now makes it stuck | `ErrOver`: the app corrects its record itself, with its own words | `ErrOver` |
+
+`Close` closes the key and writes that in the row. If it finds that the operation was
+done, `Done` runs, as after `Ask`. If the key is closed, the row waits for `Refuse`,
+so that `Failed` runs in the transaction of the person who decides.
+
 `Settle` and `Refuse` run in the caller's transaction, with its audit line and
 whatever else it decides: a statement from the other side may settle hundreds at
 once. `Refuse` is `ErrTooEarly`, with the time left, while the operation may still
-happen, and `ErrOpen` where its key can be closed and isn't.
+happen, and `ErrOpen` where its key can be closed and isn't. A person may refuse
+after `saga.ask_for`: they have looked elsewhere.
 
 ### 3.7 Settings (`sagaschema`, a cfgx group)
 
 | Key | Default | |
 |---|---|---|
 | `saga.within` | `30s` | how long `Do` may take, where `Op.Within` doesn't say |
-| `saga.within_most` | `24h` | a longer answer from `Op.Within` is a mistake: nothing is sent |
+| `saga.lag` | `10m` | how long after that the other side may still act on it, where `Op.Lag` doesn't say |
+| `saga.within_most` | `24h` | a longer answer from `Op.Within` or `Op.Lag` is a mistake: nothing is sent |
 | `saga.step` | `30s` | how long a short write is tried |
 | `saga.ask_after` | `1m, 2m, 5m, 10m, 30m` | the waits between the first questions |
-| `saga.ask_every`, `saga.ask_for` | `1h`, `24h` | then how often, and for how long |
+| `saga.ask_every`, `saga.ask_for` | `1h`, `24h` | then how often, and for how long. "Never heard of it" isn't believed later than that |
 | `saga.stuck_after` | `30m` | when staff are told |
 | `saga.sweep_every` | `1m` | for the app's job |
 | `saga.retention` | `720h` | how long ended ones are kept |
@@ -304,14 +361,21 @@ at each of these points. Its other side, `sagatest.Remote`, keeps its own books
 by real time. After each order the test compares the two: what was done there is
 `Done` here, once; nothing given back here was done there; nothing is left open.
 
-The rules of §§3.3 and 3.4 were tried this way on a small model, not on code: 20,250
-orders, one process, none wrong. Taking a rule out went wrong each time: the
-write before the call (4,320 orders), the computer's clock in place of real time
-(453), counting from the row (615), the shorter time (810), a sweep that doesn't
-know which calls are running (90), and repeating after a stop (8,370). The rule for
-a late start in §3.5 changed nothing there, since it is for two processes, which
-the model doesn't have. Nor has it `Close`, staff, or a database that is away. The
-two processes are the first spike before building.
+The rules of §§3.3 to 3.5 were tried this way on two small models, not on code. Each
+rule was taken out in turn, and orders went wrong.
+
+- One process, 20,250 orders, none wrong. Without the write before the call: 4,320;
+  the computer's clock in place of real time: 453; counting from the row: 615; the
+  shorter time: 810; a sweep that doesn't know which calls are running: 90;
+  repeating after a stop: 8,370.
+- Two processes that overlap, or one after the other, 45,600 orders, none wrong.
+  The database's clock in place of the first sight of the row: 1,416; that clock's
+  time without `Lag`: 2,556; `Within` in place of `Lag`: 720; a call that starts
+  late: 276; believing "never heard of it" for ever: 1,248, and 2,856 if a known
+  answer is asked for again as well.
+
+Not in them: `Close`, staff, and a database that is away. The two processes stay the
+first spike before building.
 
 ## 4. Why not a job
 
@@ -375,3 +439,20 @@ looks, and the package's part is that they are told.
    `messages.Deliver`. Both add to locked interfaces and change nothing in them.
 
 Everything else takes the default written here.
+
+## 10. Changed after the review (2026-12-27)
+
+Gemini Neon found three ways in which the locked text could give money back for
+something that was done. The three choices of §9 stand. Changed:
+
+1. **An answer is final** (§3.2). A `Done` that failed left the row `unknown`, so
+   `Check` was asked again and could say otherwise. The state `answered` is new.
+2. **Another process counts from its first sight of a row** (§§3.3, 3.5), by real
+   time. It went by the database's clock and by when the row was written, which is
+   too early, and a clock can be set.
+3. **`Op.Lag` and `saga.lag` are new, and optional** (§§3.1, 3.3). `Within` meant both
+   how long the app waits and how long the other side may still act.
+
+And found on the way: "never heard of it" is not believed after `saga.ask_for`, since
+the other side may have forgotten. The review's smaller points are in the text where
+they belong.
