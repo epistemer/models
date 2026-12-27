@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/epistemer/genx/genxtest"
 )
@@ -599,6 +600,41 @@ func TestTables(t *testing.T) {
 
 // squeeze makes one space of each run of them, which gofmt's alignment adds.
 func squeeze(b []byte) []byte { return []byte(strings.Join(strings.Fields(string(b)), " ")) }
+
+// TestLargeSchema: a schema of a grown app, with 500 tables, 200 of them views, 1,600 queries and
+// 160 enums. genx ends a generator after 30 seconds, and tables, which looked for each
+// name among all the others, one by one, needed longer.
+func TestLargeSchema(t *testing.T) {
+	var tables, enums, queries []string
+	for i := range 500 {
+		name := fmt.Sprintf("customer_categories_%d_entries", i)
+		if i < 200 {
+			name = fmt.Sprintf("customer_%d_view", i)
+		}
+		tables = append(tables, table(name, "id", "name"))
+	}
+	for i := range 160 {
+		enums = append(enums, enum(fmt.Sprintf("state_%d", i), "new", "paid", "sent", "done"))
+	}
+	for i := range 1600 {
+		queries = append(queries, fmt.Sprintf(`{"name":"Query%d","cmd":":exec"}`, i))
+	}
+	in := request(t, "public", public(strings.Join(tables, ","), strings.Join(enums, ",")), strings.Join(queries, ","))
+	for _, g := range generators {
+		start := time.Now()
+		if files := genxtest.RenderParams(t, root, g, nil, in); len(files) != 1 {
+			t.Errorf("%s wrote %v", g, names(files))
+		}
+		took := time.Since(start)
+		t.Logf("%s: %v", g, took.Round(time.Millisecond))
+		if took > genxLimit/2 {
+			t.Errorf("%s took %v of genx's %v", g, took.Round(time.Second), genxLimit)
+		}
+	}
+}
+
+// genxLimit is how long genx lets a generator run (its GeneratorTimeout).
+const genxLimit = 30 * time.Second
 
 // TestTablesRefusals: the cases of interface §6 that are tables' own. labels
 // refuses none of them.

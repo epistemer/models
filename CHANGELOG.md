@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.10.1 (2026-12-27)
+
+- **The generators keep up with a large schema.** `tables` needed more than the
+  30 seconds that genx gives a generator for 500 tables, and `views` ten; each takes
+  less than one now. What they write is the same, byte for byte.
+
 ## partition/v0.1.0 and partition/partitionschema/v0.1.0 (2026-12-27)
 
 Large tables split by date: amendment A15, locked by epistemer on 2026-12-26.
