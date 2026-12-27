@@ -15,3 +15,11 @@ FROM shop_order
 WHERE placed_at >= sqlc.arg(since) AND placed_at < sqlc.arg(until)
 GROUP BY day
 ORDER BY day;
+
+-- name: AddVisit :exec
+INSERT INTO shop_visit (day, seen_at, page)
+VALUES ((sqlc.arg(seen_at)::timestamptz AT TIME ZONE 'UTC')::date, sqlc.arg(seen_at)::timestamptz, sqlc.arg(page));
+
+-- name: VisitsReport :many
+SELECT page, count(*) AS visits FROM shop_visit
+WHERE day >= sqlc.arg(since) AND day < sqlc.arg(until) GROUP BY page ORDER BY visits DESC, page;

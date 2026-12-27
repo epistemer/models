@@ -1,8 +1,36 @@
 # Changelog
 
-## Unreleased
+## v0.10.1 (2026-12-27)
 
-For the next tag of the root module.
+- **The generators keep up with a large schema.** `tables` needed more than the
+  30 seconds that genx gives a generator for 500 tables, and `views` ten; each takes
+  less than one now. What they write is the same, byte for byte.
+
+## partition/v0.1.0 and partition/partitionschema/v0.1.0 (2026-12-27)
+
+Large tables split by date: amendment A15, locked by epistemer on 2026-12-26.
+They need models v0.10.0.
+
+- **The nested module `partition`** makes the partitions of a table ahead of time and closes
+  old ones: `partition.Schema` for a migration, `Declare`, `New` and `Work`, and `partition_view` for a page. Partitions
+  don't leave the database yet.
+- **`partition/partitiontest`:** `Check` takes a table through its life, and `AtMost` fails a query that would search
+  every partition.
+- **The nested module `partition/partitionschema`** declares the settings for a
+  cfgx app.
+
+## v0.10.0 (2026-12-27)
+
+Names of tables: the first part of amendment A15, locked by epistemer on
+2026-12-26.
+
+- **The generator `tables`** writes a typed name for every table and view,
+  `models.OrderTable`, in the new package `table`. Add it to `generators:` in genx.yaml; nothing
+  changes without it.
+
+## v0.9.0 (2026-12-27)
+
+A filter that a program writes.
 
 - **A column says what is asked of it** (amendment A14): `Is`, `Not`, `From`,
   `To`, `Before` and `Has` on every generated column, and `column.Where`, which
@@ -11,7 +39,9 @@ For the next tag of the root module.
 - **When you upgrade:** nothing to do. `listing.Filter` stays as it is, for a
   table package and for a query that a program builds from names.
 
-For the next tag of the `migrate` module.
+## migrate/v0.9.0 (2026-12-27)
+
+A record of every run.
 
 - **Every run is kept** (amendment A13), in `schema_migrations_run`, and never
   deleted. `Migrator.Runs` lists them, the newest first: up, late, down, forced

@@ -1,8 +1,11 @@
 package main
 
 import (
+	"io/fs"
 	"os"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -11,6 +14,8 @@ import (
 	"github.com/epistemer/models/examples/shop/models"
 	"github.com/epistemer/models/migrate"
 	"github.com/epistemer/models/migrate/migratetest"
+	"github.com/epistemer/models/partition"
+	"github.com/epistemer/models/partition/partitiontest"
 )
 
 // The tests that need PostgreSQL skip without MODELS_TEST_DATABASE_URL.
@@ -71,4 +76,46 @@ func TestCustomersWith(t *testing.T) {
 			t.Errorf("%s: %d of %v, want %d", status, total, customers, want)
 		}
 	}
+}
+
+// TestPartitionSchema: the migration holds the Schema of the partition module
+// that go.mod has, so a newer one isn't missed.
+func TestPartitionSchema(t *testing.T) {
+	for file, want := range map[string]string{"000003_visits.up.sql": partition.Schema, "000003_visits.down.sql": partition.SchemaDown} {
+		b, err := fs.ReadFile(db.Migrations(), file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(strings.ReplaceAll(string(b), "\r\n", "\n"), want) {
+			t.Errorf("%s doesn't hold partition's schema", file)
+		}
+	}
+}
+
+// TestPartitions: the visits can be split as the migration says.
+func TestPartitions(t *testing.T) {
+	partitiontest.Check(t, migratetest.Pool(t, url, db.Migrations()), visits)
+}
+
+// TestVisitsReport: a report of one day opens the partition of that day, and
+// no other.
+func TestVisitsReport(t *testing.T) {
+	pool := migratetest.Pool(t, url, db.Migrations())
+	ctx := t.Context()
+	if _, err := partition.New(ctx, pool, nil, visits.With(weekly{})); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	since := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	partitiontest.AtMost(t, pool, 1, func(tx pgx.Tx) error {
+		q := models.New(tx)
+		if err := q.AddVisit(ctx, models.AddVisitParams{SeenAt: now, Page: "/"}); err != nil {
+			return err
+		}
+		rows, err := q.VisitsReport(ctx, models.VisitsReportParams{Since: since, Until: since.AddDate(0, 0, 1)})
+		if err != nil || len(rows) != 1 || rows[0].Visits != 1 {
+			t.Errorf("%v, %v", rows, err)
+		}
+		return nil
+	})
 }

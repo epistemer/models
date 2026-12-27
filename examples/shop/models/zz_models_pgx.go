@@ -14,6 +14,7 @@ import (
 func RegisterTypes(ctx context.Context, conn *pgx.Conn) error {
 	types, err := conn.LoadTypes(ctx, []string{
 		"public.order_status", "public._order_status",
+		"public.partition_state", "public._partition_state",
 	})
 	if err != nil {
 		return err

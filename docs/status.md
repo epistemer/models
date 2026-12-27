@@ -3,27 +3,20 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
-## 2026-12-26: saga, a design for work outside the database
+## 2026-12-27: `tables` gave up on a schema of a few hundred tables
 
-- **Asked by you:** whether operations outside the database can say what to do
-  when they fail, in models.
-- **Landed:** [saga.md](saga.md), a design and no code: a nested module
-  `models/saga` for a call that must not be repeated, and for one that may be,
-  a job (`jobs.WhenFailed`, `messages.Deliver`: one addition to each).
-- **Locked by you the same day,** with the three choices of its §9: the home, one
-  operation at a time, and the two additions.
-- **Reviewed** by Gemini Neon on 2026-12-27: three ways to give money back for
-  something that was done, all in the text only, all fixed (§10). One optional field
-  is new, `Op.Lag`, with the setting `saga.lag` and three errors for staff (§3.6):
-  locked by you the same day. How they got in: the first model had one process,
-  no other side that acts late or forgets, and a `Done` that never fails, so
-  nothing tried them. A second model now does.
-- **A second look** the same day found three more, all of one kind: a time whose
-  clock, or whose moment, the text didn't name. §3.3 is one rule now, a call's
-  times are kept in its row, and the API is as you locked it. The models had missed
-  them because no step in them took time; a third one gives each step a length.
-- **Next:** the two additions, in their own repositories. The module itself
-  comes later, after a spike with two overlapping processes.
+- **Found by the first large app that added `tables`:** genx ended it after 30 seconds, so
+  nothing was written. `views` was on its way there: ten seconds for 200 views.
+- **How it got in:** whether a name is taken was asked for each table by walking every
+  name of the schema, and working out each table's singular again on the way: 500
+  tables are 250,000 singulars. `views` had asked the same way since v0.2.0, for its views
+  alone, and `tables` took the check over for every relation there is.
+- **Why nothing caught it:** every fixture has a handful of tables, and no test looked at how
+  long a generator takes.
+- **Now:** the names are gathered once, and looked up. `TestLargeSchema` runs every generator on 500
+  tables, 1,600 queries and 160 enums, and fails at half of genx's limit. On the code of
+  before it fails.
+- **Next:** a look by another model, then the tag `v0.10.1`.
 
 ## 2026-12-27: a filter keeps what it was asked with (A14, from its review)
 
@@ -50,6 +43,34 @@ taken for you, what's next, and what's waiting on you.
   value; a listing by hand that takes a nil `Source` can't lose its filters.
 - **Next:** a second look, then the tag `v0.9.0`.
 
+## 2026-12-26: partition, a design for big tables and old months
+
+- **Asked by you:** efficient partitioning and archiving, how much of it can be
+  admin settings, and which package should do it.
+- **Landed:** [partition.md](partition.md), a design and no code: a nested module
+  `models/partition` for a table that is split by date, with a group of settings
+  for each table, and an old month that leaves only once its file was read back.
+- **Found by measuring:** splitting a table doesn't make it faster until it is very
+  large, and makes a wide one slower. Splitting a table later takes a quarter of a
+  second when its rows are found by a bigint id, so nothing needs splitting early.
+- **Locked by you the same day,** choice by choice (§11), with "A generator of its own" for the names of
+  tables: "Yes, lock it".
+- **Built, the first half:** the generator `tables`, and `partition` with `partitiontest` and `partitionschema`:
+  making partitions, closing them, and the test for queries that search them all. `examples/shop` has a table split that
+  way. What the design had missed is in amendment A15: old rows need `MakeSince`, and the quiet hours a time zone.
+- **Found while building:** PostgreSQL locks every partition for a query that names only the column which follows the
+  key, though it reads one. The design said that such a query skips them. `AtMost` counts locks, so it fails there.
+- **Fixed the same day,** found by trying it on a large set of tables: a trigger that forbids `truncate` wasn't on new
+  partitions; `AtMost` missed what runs at commit; making a partition could hold up, and even end, transactions that
+  write the tables its foreign keys point at; everybody who writes queued behind a step that waited for one long
+  transaction; `MakeSince` left gaps between partitions. The tests had known foreign keys in
+  one direction alone, and triggers not at all.
+- **Locked by you on 2026-12-27:** the five additions that building it needed (partition.md §11), "Lock them".
+- **Reviewed by Gemini,** twice: nothing holds the first half (#47 has its points for later). On the second half, which isn't
+  built, three of four points were right and the design is corrected (#45): a renamed column lost its values, a write could
+  slip in before the triggers, and `except` passed a file with one row twice and another missing.
+- **Next:** the tags (roadmap M13.4). The second half waits for an app that needs it.
+
 ## 2026-12-26: every migration run is kept, and `Up` can run a skipped one (A13)
 
 - **Decided by you:** every run is stored ("it should store all the runs instead
@@ -66,6 +87,28 @@ taken for you, what's next, and what's waiting on you.
   `Force` below a version that had run, and a run whose context ended while its
   file ran. Each has a test now. Two more change nothing that a caller can see.
 - **Next:** Gemini's review, then the tag `migrate/v0.9.0`.
+
+## 2026-12-26: saga, a design for work outside the database
+
+- **Asked by you:** whether operations outside the database can say what to do
+  when they fail, in models.
+- **Landed:** [saga.md](saga.md), a design and no code: a nested module
+  `models/saga` for a call that must not be repeated, and for one that may be,
+  a job (`jobs.WhenFailed`, `messages.Deliver`: one addition to each).
+- **Locked by you the same day,** with the three choices of its §9: the home, one
+  operation at a time, and the two additions.
+- **Reviewed** by Gemini Neon on 2026-12-27: three ways to give money back for
+  something that was done, all in the text only, all fixed (§10). One optional field
+  is new, `Op.Lag`, with the setting `saga.lag` and three errors for staff (§3.6):
+  locked by you the same day. How they got in: the first model had one process,
+  no other side that acts late or forgets, and a `Done` that never fails, so
+  nothing tried them. A second model now does.
+- **A second look** the same day found three more, all of one kind: a time whose
+  clock, or whose moment, the text didn't name. §3.3 is one rule now, a call's
+  times are kept in its row, and the API is as you locked it. The models had missed
+  them because no step in them took time; a third one gives each step a length.
+- **Next:** the two additions, in their own repositories. The module itself
+  comes later, after a spike with two overlapping processes.
 
 ## 2026-12-25: a record of the migrations that ran (A13)
 
