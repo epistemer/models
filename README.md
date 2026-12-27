@@ -222,7 +222,10 @@ go get github.com/epistemer/models/migrate@latest
 - **Files.** Keep the migrations as `db/migrations/NNNNNN_name.up.sql` and
   `.down.sql`, and point sqlc's `schema:` at that directory. sqlc skips the
   down files.
-- **Startup.** Call `migrate.New(ctx, pool, migrations)`, then `Up(ctx)`.
+- **Startup.** Call `migrate.New(ctx, pool, migrations)`, then `Up(ctx)`. It
+  stops on a database that never ran an older file;
+  `Up(ctx, migrate.AskSkipped(os.Stdin, os.Stdout))` asks whether to run it now.
+- **History.** `Runs(ctx)` lists every run, the newest first.
 - **Seeds.** `Seed(ctx, seeds...)` runs each `migrate.Seed{Name, Run}`
   once per database, in its own transaction. `Run` gets a `pgx.Tx`, which
   the app's sqlc queries take, or which `Run` wraps in the app's own

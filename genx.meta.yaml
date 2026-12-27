@@ -53,9 +53,9 @@ defs: |
   def strip($prefix):
     if $prefix != "" and startswith($prefix) then .[($prefix | length):] else . end;
 
-  def zp_parts: [splits("_") | select(length > 0) | (.[0:1] | ascii_upcase) + .[1:]];
-  def zp_pascal: zp_parts | join("");
-  def readable: zp_parts | join(" ");
+  def ascii_parts: [splits("_") | select(length > 0) | (.[0:1] | ascii_upcase) + .[1:]];
+  def ascii_pascal: ascii_parts | join("");
+  def readable: ascii_parts | join(" ");
 
   # readable_value: an enum value's English text (§5.1, §5.3, A5.5).
   def readable_value:
@@ -223,7 +223,7 @@ defs: |
      | column_how($f; $ds; $enums) as $how
      | if $how == null then {name: $c.name, field: $f, left: (($c | sql_type($ds)) + ([range($c | dims) | "[]"] | add // ""))}
        else {name: $c.name, field: $f,
-             label: "L10n\($T)_\($c.name | strip($p.prefix) | zp_pascal)",
+             label: "L10n\($T)_\($c.name | strip($p.prefix) | ascii_pascal)",
              kind: $how.kind, elem: ($how.elem // ""), check: ($how.check // false),
              value: ($how.value // ""), enum: ($how.enum // "")}
        end] as $set
@@ -293,11 +293,11 @@ defs: |
     | .name as $n
     | (.columns // []) as $cols
     | ($n | report_relation) as $rel
-    | ($rel | strip($p.prefix) | zp_pascal) as $T
+    | ($rel | strip($p.prefix) | ascii_pascal) as $T
     | "\($n)Columns" as $set
     | def problem($why; $fix):
         {name: $n, problem: "models: query \($n | tojson): \($why); \($fix), or give the query a name that doesn't end in \"Report\""};
-      def bad_name: test("[^\\x20-\\x7E]") or struct_name == "" or (strip($p.prefix) | zp_pascal | go_name_part_ok | not);
+      def bad_name: test("[^\\x20-\\x7E]") or struct_name == "" or (strip($p.prefix) | ascii_pascal | go_name_part_ok | not);
       if $engine != "postgresql"
       then problem("a report's columns need PostgreSQL, and the request's engine is \($engine | tojson)"; "leave views out of the generators")
       elif ($n | test("^[A-Za-z_][A-Za-z0-9_]*$") | not)
@@ -329,8 +329,8 @@ defs: |
                          text: ($rel | strip($p.prefix) | readable), var: "L10n\($T)"},
                         ($cols[] | .name as $col | ($col | strip($p.prefix)) as $c
                          | {report: $n, src: "query \($n | tojson) column \($col | tojson)",
-                            key: "table.\($rel).\($T)_\($c | zp_pascal)", path: "table.\($rel).\($col)",
-                            text: ($c | readable), var: "L10n\($T)_\($c | zp_pascal)"})]}
+                            key: "table.\($rel).\($T)_\($c | ascii_pascal)", path: "table.\($rel).\($col)",
+                            text: ($c | readable), var: "L10n\($T)_\($c | ascii_pascal)"})]}
               + ($q | column_set($p; $T; $s.name; $enums))
             end
           end
@@ -392,11 +392,11 @@ defs: |
     | [$s.tables[]?
        | .rel.name as $t
        | ($t | not_reserved("table \($t | tojson)")) as $_
-       | ($t | strip($p.prefix) | zp_pascal | go_name_part("table \($t | tojson)")) as $T
+       | ($t | strip($p.prefix) | ascii_pascal | go_name_part("table \($t | tojson)")) as $T
        | {name: $t, T: $T, text: text($t | strip($p.prefix)),
           columns: [.columns[]?
             | .name as $col
-            | ($col | strip($p.prefix) | zp_pascal
+            | ($col | strip($p.prefix) | ascii_pascal
                | go_name_part("column \($t | tojson).\($col | tojson)")) as $C
             | {name: $col, C: $C, text: text($col | strip($p.prefix))}]}] as $tables
     | ([$enums[] | .name as $e | .constants[]
@@ -466,7 +466,7 @@ defs: |
            | if ($s | set_taken("\($type)Columns"; $queries))
              then error("models: view \($v | tojson): its column set \("\($type)Columns" | tojson) is already a query's, a relation's or an enum's Go name")
              else . end
-           | ($v | strip($p.prefix) | zp_pascal) as $T
+           | ($v | strip($p.prefix) | ascii_pascal) as $T
            | {name: $v, type: $type, method: "List\($type)", columns: $cols, set: "\($type)Columns"}
              + column_set($p; $T; $c0.default_schema; $enum_names)] as $views
         | ([$views | group_by(.type)[] | select(length > 1)][0]) as $twin
