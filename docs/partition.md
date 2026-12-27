@@ -329,7 +329,7 @@ A cfgx group for each table, from a nested module `partitionschema`, which names
 | `partitions.orders.leave_after_days` | 0: **never** | not less than closing |
 | `partitions.orders.back_for_days` | 30 | how long one that was brought back stays |
 | `partitions.quiet_hours` | `02:00-05:00` | when closing, moving and leaving may run |
-| `partitions.lock_wait` | `1s` | how long a step waits for a lock before it tries again later |
+| `partitions.lock_wait` | `1s` | how long a step that finds a table busy pauses before it tries again |
 | `partitions.drop_after_days` | 7 | how long a detached table is kept |
 
 How often the work runs is the app's job schedule, and where the files go is its file
@@ -438,6 +438,18 @@ documentation says the same of the locks. The exported rows were made up and muc
 5. **The order of building:** first opening, closing and `AtMost`; leaving and coming back later. "Yes, last one"
 
 And the whole: "Yes, lock it".
+
+**Additions, decided on 2026-12-27** ("Lock them"), for what building the first half showed:
+
+1. **`MakeSince`** makes the partitions for rows older than the start, so that an existing table can move onto the module.
+2. **`quiet_zone`,** a setting: the time zone of the quiet hours.
+3. **Taking a declaration back,** in SQL, for later and down migrations: `partition_index_drop`,
+   `partition_trigger_drop` and `partition_forget`.
+4. **`Declare` takes the table alone.** Its second argument, `Rules`, comes with leaving, which alone needs it.
+5. **`lock_wait` is the pause between two tries** for a lock, and not how long one is waited for, so that nobody is held up
+   for long while a partition is made.
+
+Sections 4 and 7 are the design as it was before these. The pull request that builds it brings them up to date.
 
 **Other packages** need no new public call. jobs runs `Work`, on a runner of its own, since one
 that proves a month would hold up the others. files' `Put` and `Open` are enough, with
