@@ -12,7 +12,7 @@ tool (
 require (
 	github.com/epistemer/genx v0.2.0
 	github.com/epistemer/i18n v0.2.0
-	github.com/epistemer/models v0.8.0
+	github.com/epistemer/models v0.10.0
 	github.com/jackc/pgx/v5 v5.9.2
 )
 

@@ -1,16 +1,16 @@
 # Changelog
 
-## Unreleased
+## partition/v0.1.0 and partition/partitionschema/v0.1.0 (2026-12-27)
 
-For the first tags of `partition`: large tables split by date. Amendment A15,
-locked by epistemer on 2026-12-26.
+Large tables split by date: amendment A15, locked by epistemer on 2026-12-26.
+They need models v0.10.0.
 
-- **The nested module `partition`** (`partition/v0.1.0`) makes the partitions of a table ahead of time and closes
+- **The nested module `partition`** makes the partitions of a table ahead of time and closes
   old ones: `partition.Schema` for a migration, `Declare`, `New` and `Work`, and `partition_view` for a page. Partitions
   don't leave the database yet.
 - **`partition/partitiontest`:** `Check` takes a table through its life, and `AtMost` fails a query that would search
   every partition.
-- **The nested module `partition/partitionschema`** (`partition/partitionschema/v0.1.0`) declares the settings for a
+- **The nested module `partition/partitionschema`** declares the settings for a
   cfgx app.
 
 ## v0.10.0 (2026-12-27)

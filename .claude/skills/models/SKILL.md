@@ -7,11 +7,12 @@ description: How to use models (github.com/epistemer/models), neozp's generators
 
 Written for **models v0.10.0** (2026-12-27, A15: the generator `tables` and
 the package `table`), **`migrate/v0.9.0`** (2026-12-27, A13: a record of every
-run) and **`counter/v0.1.0`** (2026-12-14), on genx `v0.2.0`, i18n `v0.2.0`, sqlc `v1.29.0` and, for
-`views` and `pgx`, pgx v5.7.0 or later. The modules
-`partition` and `partition/partitionschema` (A15) are **not in a tag yet**.
-Look at the versions in the app's go.mod; if one is newer, read the repo's CHANGELOG.md (the nested modules
-are tagged `migrate/vX.Y.Z` and `counter/vX.Y.Z`). The contract is
+run), **`counter/v0.1.0`** (2026-12-14), and **`partition/v0.1.0`** with
+**`partition/partitionschema/v0.1.0`** (2026-12-27, A15), on genx `v0.2.0`,
+i18n `v0.2.0`, sqlc `v1.29.0` and, for `views` and `pgx`, pgx v5.7.0 or later.
+Look at the versions in the app's go.mod; if one is newer, read the repo's
+CHANGELOG.md (a nested module is tagged with its directory in front, as
+`migrate/vX.Y.Z`). The contract is
 [docs/interface.md](https://github.com/epistemer/models/blob/main/docs/interface.md)
 (locked 2026-11-14, amendments A1–A15); when this skill and that file
 disagree, the file wins. The why is ADR 0001, ADR 0005 for views, ADR 0006
@@ -23,7 +24,7 @@ complete app is `examples/shop`. The source is
 https://github.com/epistemer/models. Load the `i18n` skill too (models'
 labels are i18n keys), and the `genx` skill for the manifest.
 
-Release tags this skill is written for: `v0.7.0`, `v0.8.0`, `v0.9.0`, `v0.10.0`, `counter/v0.1.0`, `migrate/v0.8.1`, `migrate/v0.9.0`.
+Release tags this skill is written for: `v0.7.0`, `v0.8.0`, `v0.9.0`, `v0.10.0`, `counter/v0.1.0`, `migrate/v0.8.1`, `migrate/v0.9.0`, `partition/v0.1.0`, `partition/partitionschema/v0.1.0`.
 
 ## The model
 
@@ -569,7 +570,7 @@ err = counter.Add(ctx, tx, k, 1, amount) // count and amount may be negative
 - Not in v0.1.0: weeks and rolling windows; an API that adds to several
   counters at once (add in `Lock`'s order instead).
 
-## Large tables, split by date (`partition`, A15, not in a tag yet)
+## Large tables, split by date (`partition`, A15)
 
 A nested module, `github.com/epistemer/models/partition`, on pgx v5.9.2. It makes the
 partitions of a table ahead of time and closes old ones. **Don't split a table for speed:** one plain table took
