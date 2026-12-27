@@ -1,0 +1,29 @@
+# Tries what PostgreSQL does when a partition is detached. The branch goes when it has run.
+name: facts
+on: push
+permissions:
+  contents: read
+jobs:
+  facts:
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: ['14', '17', '18']
+    name: PostgreSQL ${{ matrix.pg }}
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}-alpine
+        env:
+          POSTGRES_PASSWORD: models
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: models
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./facts.sh
