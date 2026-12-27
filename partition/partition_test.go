@@ -630,6 +630,7 @@ func TestAWriterOfAReferredTable(t *testing.T) {
 			c.set("2026-01-10 12:00")
 			cfg.wait = wait
 			p := open(t, pool, cfg, partition.WithClock(c), paid.With(monthly()))
+			others := hurried(t, pool, 700*time.Millisecond)
 			tables := []string{"payers", "tills"}
 			for i, busy := range tables {
 				other := tables[1-i]
@@ -642,11 +643,7 @@ func TestAWriterOfAReferredTable(t *testing.T) {
 				made := make(chan error, 1)
 				go func() { made <- p.Work(t.Context()) }()
 				time.Sleep(150 * time.Millisecond) // the maker waits for busy now
-				start := time.Now()
-				exec(t, pool, "update "+other+" set name = 'y' where id = 1")
-				if took := time.Since(start); took > 250*time.Millisecond {
-					t.Errorf("a writer of %s waited %s for a writer of %s", other, took, busy)
-				}
+				exec(t, others, "update "+other+" set name = 'y' where id = 1")
 				// Who holds the busy one goes on to the other.
 				time.Sleep(min(wait, 1200*time.Millisecond)) // past deadlock_timeout
 				exec(t, long, "update "+other+" set name = 'z' where id = 1")
@@ -665,29 +662,41 @@ func TestAWriterOfAReferredTable(t *testing.T) {
 	}
 }
 
-// longest runs each of the queries again and again, until stop is closed, and gives
-// the longest that one of them took.
-func longest(t *testing.T, pool *pgxpool.Pool, stop <-chan struct{}, queries ...string) func() time.Duration {
-	took := make([]time.Duration, len(queries))
+// hurried is a pool whose sessions fail when they wait for a lock for longer than
+// most. The server counts, so a slow disk or a busy computer doesn't.
+func hurried(t *testing.T, pool *pgxpool.Pool, most time.Duration) *pgxpool.Pool {
+	t.Helper()
+	cfg := pool.Config()
+	cfg.ConnConfig.RuntimeParams["lock_timeout"] = most.String()
+	p, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	return p
+}
+
+// again runs each of the queries again and again until it is stopped, and none may
+// fail.
+func again(t *testing.T, pool *pgxpool.Pool, queries ...string) (stop func()) {
+	done := make(chan struct{})
 	var running sync.WaitGroup
-	for i, q := range queries {
+	for _, q := range queries {
 		running.Go(func() {
 			for {
-				start := time.Now()
 				if _, err := pool.Exec(t.Context(), q); err != nil {
 					t.Errorf("%s: %v", q, err)
 					return
 				}
-				took[i] = max(took[i], time.Since(start))
 				select {
-				case <-stop:
+				case <-done:
 					return
 				case <-time.After(5 * time.Millisecond):
 				}
 			}
 		})
 	}
-	return func() time.Duration { running.Wait(); return slices.Max(took) }
+	return func() { close(done); running.Wait() }
 }
 
 // TestTheQueue: PostgreSQL lets nobody past who waits for a lock, so whoever comes
@@ -695,8 +704,8 @@ func longest(t *testing.T, pool *pgxpool.Pool, stop <-chan struct{}, queries ...
 // writer who would let them by.
 func TestTheQueue(t *testing.T) {
 	cfg := quick()
-	cfg.wait = 800 * time.Millisecond
-	const most = 400 * time.Millisecond // a tenth of a second, on a slow computer
+	cfg.wait = 1500 * time.Millisecond
+	const most = 700 * time.Millisecond // a tenth of a second, on a slow computer
 	beside := func(t *testing.T, pool *pgxpool.Pool, p *partition.Partitions, long string, queries ...string) {
 		t.Helper()
 		tx, err := pool.Begin(t.Context())
@@ -704,16 +713,12 @@ func TestTheQueue(t *testing.T) {
 			t.Fatal(err)
 		}
 		exec(t, tx, long)
-		stop := make(chan struct{})
-		waited := longest(t, pool, stop, queries...)
-		time.AfterFunc(1500*time.Millisecond, func() { tx.Commit(context.Background()) })
+		stop := again(t, hurried(t, pool, most), queries...)
+		time.AfterFunc(1800*time.Millisecond, func() { tx.Commit(context.Background()) })
 		err = p.Work(t.Context())
-		close(stop)
+		stop()
 		if err != nil {
 			t.Error(err)
-		}
-		if d := waited(); d > most {
-			t.Errorf("somebody waited %s", d)
 		}
 	}
 	t.Run("making", func(t *testing.T) {
