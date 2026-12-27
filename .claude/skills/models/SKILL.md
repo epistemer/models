@@ -612,6 +612,8 @@ err = parts.Work(ctx) // from a job, every hour: closing runs in quiet_hours alo
 ```
 
 - **Never write a partition in a migration**, and no default one: `New` and `Work` make them.
+- **`close_to` can stop the whole table** for as long as a partition's files are copied (minutes for some GB on a slow
+  disk): a cached plan locks every partition, also for `where id = $1`. Leave it empty where the app never rests.
 - **Triggers:** those that run once a statement go on each partition too (PostgreSQL copies only the others), so a guard
   against `truncate` holds for each. Drop one with `select partition_trigger_drop('orders', 'no_truncate')`, and an index of
   `partition_while_open` with `select partition_index_drop('orders', 'waiting')`.

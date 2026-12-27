@@ -1162,7 +1162,8 @@ var ErrSchema, ErrNotReady error
   as it is then. Names are `<table>_<first day>`, such as `orders_2026_03_01`.
 - **Bounds are midnights in UTC,** whatever the quiet hours' zone is.
 - **Closing** drops the indexes of `partition_while_open`, runs `vacuum (freeze, analyze)`, and moves the partition and its
-  indexes to `close_to` if that is set. A closed partition takes every change.
+  indexes to `close_to` if that is set. A closed partition takes every change. **While a partition is moved, the whole
+  table can wait,** for as long as its files are copied.
 - **Partitions that others made** are taken as they are, such as the old table of one that was split late. They get
   the checks of `partition_follow` and the table's triggers in the quiet hours.
 - **Triggers that run once a statement** are put on each partition too, since PostgreSQL copies only those for each row

@@ -298,10 +298,11 @@ An index that is on the parent can't be dropped from one month, which is why the
 while-open ones are declared apart and made on each month by the module.
 
 **The move locks the month** while its files are copied: PostgreSQL has no other way that
-keeps foreign keys. 2.4 GB took 3.5 s on the same fast disk, and will take minutes on a cheap one. Queries that name
-another month by the column the table is split by didn't notice. Those that name none waited, and so did those that
-name only a column that follows it, since PostgreSQL locks every month before it reads the checks. So it waits
-for the quiet hours.
+keeps foreign keys. 2.4 GB took 3.5 s on the same fast disk, and will take minutes on a cheap one. **It can hold up the whole table
+meanwhile, today's rows too:** a plan that a connection has cached locks every month before it leaves any out (§7),
+also for a row found by its id. Only a query planned for its own values passes, if it names another month by the
+column the table is split by. So the move waits for the quiet hours, and `close_to` is empty until an admin sets it: set
+it only where the table can stand still that long.
 
 **Leaving** (*later*). Every step can be cut off and is gone on with by the next run. A month isn't left read only by one that was
 cut off: the next run, at any hour, goes on or takes the triggers of step 2 away.
@@ -443,8 +444,9 @@ table becomes the first partition, from the beginning to today.
    old rows (3 s for a million).
 2. Add the check that all old ids are below today's, `not valid`, then validate it (0.25 s).
 3. **One transaction, 0.26 s:** drop the foreign keys that point here, rename the table, make the partitioned
-   one with the same indexes, attach the old table (its own indexes are taken over, none is built), attach this
-   month's, make the views again, and add the foreign keys back `not valid`. Where the table that refers here is split itself, PostgreSQL takes
+   one with the same indexes, and with the old one's defaults, foreign keys, triggers, grants and owned sequence, which all stay
+   behind otherwise. Attach the old table (its own indexes are taken over, none is built), attach one for the rest of this
+   month, from today to the 1st, make the views again, and add the foreign keys back `not valid`. Where the table that refers here is split itself, PostgreSQL takes
    `not valid` only from 18 on; before that, the key is checked at once, and its writers wait.
 4. While the app runs: validate the foreign keys (0.2 s).
 

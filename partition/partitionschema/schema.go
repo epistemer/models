@@ -45,6 +45,6 @@ func Table(name string) *dsl.GroupDef {
 		dsl.Int("ahead", "Partitions that are ready before their time").Default(partition.DefaultAhead).Range(2, 24).Mutable(),
 		dsl.Int("close_after_days", "Days after its last one that a partition is closed; 0 closes none. A closed one still takes changes").
 			Default(partition.DefaultCloseAfterDays).Range(0, 36500).Mutable(),
-		dsl.String("close_to", "PostgreSQL tablespace that closed partitions move to; empty leaves them where they are").Mutable(),
+		dsl.String("close_to", "PostgreSQL tablespace that closed partitions move to, while the whole table can stand still for minutes; empty leaves them where they are").Mutable(),
 	)
 }
