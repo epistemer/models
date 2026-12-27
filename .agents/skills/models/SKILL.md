@@ -5,23 +5,25 @@ description: How to use models (github.com/epistemer/models), neozp's generators
 
 # Using models
 
-Written for **models v0.9.0** (2026-12-27, A15: the generator `tables` and the
-package `table`), **`migrate/v0.8.1`** (2026-12-14) and **`counter/v0.1.0`**
-(2026-12-14), on genx `v0.2.0`, i18n `v0.2.0`, sqlc `v1.29.0` and, for
-`views` and `pgx`, pgx v5.7.0 or later. The modules `partition` and `partition/partitionschema` (A15) are **not in a tag yet**. Look at the versions in the app's
-go.mod; if one is newer, read the repo's CHANGELOG.md (the nested modules
+Written for **models v0.10.0** (2026-12-27, A15: the generator `tables` and
+the package `table`), **`migrate/v0.9.0`** (2026-12-27, A13: a record of every
+run) and **`counter/v0.1.0`** (2026-12-14), on genx `v0.2.0`, i18n `v0.2.0`, sqlc `v1.29.0` and, for
+`views` and `pgx`, pgx v5.7.0 or later. The modules
+`partition` and `partition/partitionschema` (A15) are **not in a tag yet**.
+Look at the versions in the app's go.mod; if one is newer, read the repo's CHANGELOG.md (the nested modules
 are tagged `migrate/vX.Y.Z` and `counter/vX.Y.Z`). The contract is
 [docs/interface.md](https://github.com/epistemer/models/blob/main/docs/interface.md)
 (locked 2026-11-14, amendments A1–A15); when this skill and that file
 disagree, the file wins. The why is ADR 0001, ADR 0005 for views, ADR 0006
 for the UI interfaces, ADR 0007 for column sets, ADR 0008 for reading any
 field type, ADR 0009 for migrations and seeds, ADR 0010 for counters and
-ADR 0011 for reports. What is marked A10, A11 or A12 needs v0.8.0, and A14 v0.9.0. A
+ADR 0011 for reports. What is marked A10, A11 or A12 needs v0.8.0,
+A14 v0.9.0, and the generator `tables` v0.10.0. A
 complete app is `examples/shop`. The source is
 https://github.com/epistemer/models. Load the `i18n` skill too (models'
 labels are i18n keys), and the `genx` skill for the manifest.
 
-Release tags this skill is written for: `v0.7.0`, `v0.8.0`, `v0.9.0`, `counter/v0.1.0`, `migrate/v0.8.1`.
+Release tags this skill is written for: `v0.7.0`, `v0.8.0`, `v0.9.0`, `v0.10.0`, `counter/v0.1.0`, `migrate/v0.8.1`, `migrate/v0.9.0`.
 
 ## The model
 

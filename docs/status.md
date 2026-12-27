@@ -51,7 +51,10 @@ taken for you, what's next, and what's waiting on you.
   transaction; `MakeSince` left gaps between partitions. The tests had known foreign keys in
   one direction alone, and triggers not at all.
 - **Locked by you on 2026-12-27:** the five additions that building it needed (partition.md §11), "Lock them".
-- **Next:** the cross-model review, then the tags (roadmap M13.4). The second half waits for an app that needs it.
+- **Reviewed by Gemini,** twice: nothing holds the first half (#47 has its points for later). On the second half, which isn't
+  built, three of four points were right and the design is corrected (#45): a renamed column lost its values, a write could
+  slip in before the triggers, and `except` passed a file with one row twice and another missing.
+- **Next:** the tags (roadmap M13.4). The second half waits for an app that needs it.
 
 ## 2026-12-26: every migration run is kept, and `Up` can run a skipped one (A13)
 

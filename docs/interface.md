@@ -2024,7 +2024,7 @@ rows, total, err := paid(ctx, listing.Query{Limit: 20})
 **What it changes for an app.** Nothing until it uses them. `column` imports
 `listing` now, which imports only the standard library.
 
-### A15. Names of tables, and partitions (2026-12-26, for v0.9.0 and partition/v0.1.0)
+### A15. Names of tables, and partitions (2026-12-26, for v0.10.0 and partition/v0.1.0)
 
 > **Locked by epistemer on 2026-12-26** ("Yes, lock it"), choice by choice
 > ([partition.md §11](partition.md#11-decided-by-epistemer-2026-12-26)). §4.11 to §4.14 state it.
