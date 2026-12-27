@@ -108,6 +108,7 @@ Charge.Handle(sagas, saga.Op[AttemptID, Receipt]{
 })
 
 // Used.
+var attempt shop.Attempt
 var charge saga.Ticket[AttemptID, Receipt]
 err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) (err error) {
 	if attempt, err = shop.hold(ctx, tx, order); err != nil { // the money is held, the attempt is there
@@ -172,10 +173,12 @@ A forgotten case is therefore an operation that waits, never money given back
 for something that was charged.
 
 `Do` runs on a context of its own: a customer who closes the page ends neither the
-call nor the transaction that writes its answer. An error from `Within` or `Lag` is
+call nor the transaction that writes its answer. That context ends `Within` after
+the start, and `Do` sends nothing once it has ended. saga can't enforce that, and
+the times of §3.3 depend on it. Go's HTTP client and pgx both keep to it. An error from `Within` or `Lag` is
 no answer either: `Do` isn't called, and "never heard of it" isn't believed.
 
-**An answer is final.** Once `Do` or `Check` has said that it was done, or refused,
+**An answer is final.** Once `Do`, `Check` or `Close` has said that it was done, or refused,
 nobody is asked again and nothing can turn it round. `Done` may not refuse: the
 thing has happened. A record that changed meanwhile (an account that was closed, a
 limit that was lowered) is `Done`'s to deal with. If `Done` or `Failed` returns an
@@ -186,25 +189,51 @@ operation that was done is `ErrAnswered`.
 ### 3.3 When "never heard of it" may be believed
 
 A side that was called a moment ago may still say that it knows nothing, and
-charge a second later. So `ErrAbsent` counts as a refusal only once the call can't
-be on its way any more:
+charge a second later. A side that was called long ago may have forgotten. So one
+rule decides for every row, whoever asks and whichever process made the call:
 
-- **`Lag` after the call ended**, not after it began or after the row was made.
-  `Within` and `Lag` are two times: the first is how long the app waits for an
-  answer, the second how long a request that it stopped waiting for may lie in a
-  queue on the other side. If the other side says a longer time now than it did
-  then, the longer one counts.
-- Measured by time that really passed (Go's monotonic clock), not by a clock that
-  can be set, neither the computer's nor the database's.
-- A process knows when its own calls ended. For a row that **another process**
-  called, one that died or one that still runs beside this one, it counts from when
-  it first saw the row as `called`, and waits `saga.step` + `Within` + `Lag`: the
-  call may only just be starting (§3.5).
-- **Not for ever.** Most sides forget a request after some days, and then "never
-  heard of it" says nothing. Once `saga.ask_for` has passed since the call, it isn't
-  believed any more, whoever asks: the operation is stuck, and a person decides.
-  A restart may lie in between, so this one time goes by the database's clock. A few
-  minutes don't matter to it: an app sets it well below what the other side keeps.
+> `ErrAbsent` is believed only if the question was **sent** after the last moment
+> at which the call could still act, and its answer **came** before the first moment
+> at which the other side may have forgotten.
+
+Nothing here is instant: a commit is acknowledged later than it is made, a question
+travels, and an admin changes a setting in between. So each moment is read on the
+side that can only make saga wait longer:
+
+| Moment | Read | Because |
+|---|---|---|
+| the call's mark, by the process that will call | **before** it sends the write of `called` | the row can be seen before that process hears that it was written |
+| the call starts | no later than mark + step, or never | |
+| the call ends | when `Do` has returned; for another process no later than start + `Within`, as `Do`'s context does | |
+| the other side acts | no later than end + `Lag` | a request that the app stopped waiting for may lie in a queue there |
+| another process's first sight | **after** it has read the row as `called` or a later state, never as `begun` | by then the mark is behind it |
+| the question | when it is **sent** | "never heard of it" is as old as the question: the charge may be made while the answer travels |
+| too old | when the answer **came**, `saga.ask_for` after the call | the other side may have forgotten while the question travelled |
+
+From it follow the two waits before a question whose "never heard of it" counts:
+
+- **Its own call:** `Lag` after `Do` returned.
+- **A row that another process called,** one that died or one that still runs beside
+  this one: step + `Within` + `Lag` after its own first sight of the row. A new
+  process starts that wait anew.
+
+And three rules on the times themselves:
+
+- **The times that were promised are in the row.** The write of `called` stores step,
+  `Within` and `Lag` as they were for this call, and the calling process keeps to the
+  stored ones. Whoever waits takes, for each of the three, the longer of the stored
+  one and today's. So neither an admin who lowers a setting nor a release with
+  shorter times makes "never heard of it" count sooner for a call that is out.
+- The waits are real time (Go's monotonic clock), never a clock that can be set, and
+  no reading of one process's clock is compared with another's.
+- `saga.ask_for` has to survive a restart, so it goes by the database's clock. A
+  process that has seen the row for longer than that, or finds the call in the
+  future, doesn't believe the answer either. An app sets it well below what the other
+  side keeps, so that a few minutes don't matter. After it the operation is stuck,
+  whatever `saga.stuck_after` says, and a person decides.
+
+`ErrAbsent` alone is held to this. "It was done" and "it was refused" count whenever
+they come.
 
 Some sides can be made to promise that they never will: `Close` closes the call's
 key there. Where it is given, "never heard of it" is never believed by itself:
@@ -227,19 +256,21 @@ One table, `sagas`, whose SQL the package ships as `counter` does
 | Moment | Row | A stop right after it |
 |---|---|---|
 | `Begin`, in the app's transaction | `begun`: kind, key, in, the idempotency key | nothing was sent: `Failed` runs |
-| just before `Do`, a transaction of its own | `called`, with when. If this can't be written, or the row isn't `begun` any more, `Do` isn't called | it may have been sent: `unknown`, and asked about |
+| just before `Do`, a transaction of its own | `called`, with when, and the step, `Within` and `Lag` of this call (§3.3). If this can't be written, or the row isn't `begun` any more, `Do` isn't called | it may have been sent: `unknown`, and asked about |
 | `Do`, `Check` or `Close` answered: one transaction with `Done` or `Failed` | `done` or `failed` | it is over |
 | no clear answer, one transaction with `Unknown` | `unknown`, and when to ask next | asked again |
 | `Done` or `Failed` returned an error | `answered`, with the answer | the same function, with the same answer |
 
 A `begun` row is left alone until `saga.step` after a sweep first saw it, since its
 `Run` may be about to start. If the sweep wins all the same, `Run` finds the row no
-longer `begun`, makes no call and returns `Failed`.
+longer `begun`, makes no call and returns the state that the row has.
 
 The transaction after `Do` is tried again for `saga.step` when the database is
-away. After that a log line names the operation, never what was answered, and the
-answer stays in memory: this process's sweeps go on trying to write it, and ask
-nobody. Only if the process stops too is the answer lost, and then `Check` is asked.
+away. After that `Run` returns `Unknown`, a log line names the operation, never what
+was answered, and the answer stays in memory: this process's sweeps go on trying to
+write it, over `called` and over an `unknown` that another process wrote meanwhile,
+and ask nobody. This is for "it was done" and "it was refused". Where `Do` gave no
+clear answer there is nothing to keep, and `Check` is asked. Only if the process stops too is the answer lost, and then `Check` is asked.
 
 - **In** is JSON, at most 4 KiB, and best an id. A field tagged `json:"-"` is there
   for `Do` in the process that began it and is never stored: a password, say. After
@@ -266,30 +297,22 @@ empty: that costs a connection and holds nothing back in the database.
 
 **Two processes.** An app runs as one, but two overlap for a moment while a new
 release starts. Each change of a row is conditional on its state and made under its
-lock, so two can't end one operation twice. A row says which process made its call.
-Two rules keep the other one from believing "never heard of it" too soon:
-
-- A call that would start more than `saga.step` after its row was written, by the
-  calling process's monotonic clock, isn't made.
-- The other process counts `saga.step` + `Within` + `Lag` from when it first saw the
-  row, by its own. It saw the row after it was written, so by then the call has
-  started or never will, has ended, and is no longer on its way.
-
-Neither rule compares one clock with another. A computer that sleeps between the write and the
-call isn't covered: its monotonic clock sleeps too.
+lock, so two can't end one operation twice. A row says which process made its call (an
+id made anew at each start), and §3.3 says how long the other one waits. A computer that sleeps between the mark
+and the call isn't covered: its monotonic clock sleeps too.
 
 ### 3.6 Staff
 
 An operation is **stuck** when it is unknown for longer than `saga.stuck_after`,
-can't be asked about, has an answer that `Done` or `Failed` can't take, was said to
-be unknown to the other side only after `saga.ask_for`, was done after it had been
+can't be asked about, has an answer that `Done` or `Failed` can't take, is still
+unknown after `saga.ask_for`, was done after it had been
 taken for failed, or is of a kind that this release doesn't handle. A stuck one is
 never deleted by `saga.retention`.
 `saga.WithStuck(f)` tells the app once, in the transaction that finds it, and the
 view lists them for a page.
 
 ```go
-state, err := Charge.Ask(ctx, sagas, key)          // ask now; ErrTooEarly while an answer means nothing
+state, err := Charge.Ask(ctx, sagas, key)          // ask now; ErrTooEarly where "never heard of it" doesn't count yet
 err = Charge.Settle(ctx, tx, sagas, key, receipt)  // it was done, says a person: Done runs
 err = Charge.Refuse(ctx, tx, sagas, key, why)      // it wasn't: Failed runs
 state, err = Charge.Close(ctx, sagas, key)         // before a Refuse, where the operation has a Close
@@ -299,19 +322,23 @@ state, err = Charge.Close(ctx, sagas, key)         // before a Refuse, where the
 |---|---|---|---|
 | `begun`, `called` | `ErrRunning` | `ErrRunning` | `ErrRunning` |
 | `unknown` | yes | yes | once it can't happen any more |
-| `answered` | `ErrAnswered` | if it was done: tries `Done` again | if it was refused: tries `Failed` again |
+| `unknown`, its key closed | `ErrAnswered` | `ErrAnswered` | yes |
+| `answered`: done | `ErrAnswered` | tries `Done` again, with the stored answer | `ErrAnswered` |
+| `answered`: refused | `ErrAnswered` | `ErrAnswered` | tries `Failed` again |
 | `done` | `ErrOver` | `ErrOver` | `ErrOver` |
 | `failed` | `Ask` only: a success found now makes it stuck | `ErrOver`: the app corrects its record itself, with its own words | `ErrOver` |
 
 `Close` closes the key and writes that in the row. If it finds that the operation was
-done, `Done` runs, as after `Ask`. If the key is closed, the row waits for `Refuse`,
-so that `Failed` runs in the transaction of the person who decides.
+done, `Done` runs, as after `Ask`. If the key is closed, sweeps leave the row alone and
+it waits for `Refuse`, so that `Failed` runs in the transaction of the person who
+decides. Until then it is on the staff's list as any other unknown one.
 
 `Settle` and `Refuse` run in the caller's transaction, with its audit line and
 whatever else it decides: a statement from the other side may settle hundreds at
 once. `Refuse` is `ErrTooEarly`, with the time left, while the operation may still
-happen, and `ErrOpen` where its key can be closed and isn't. A person may refuse
-after `saga.ask_for`: they have looked elsewhere.
+happen (§3.3's wait), and `ErrOpen` where its key can be closed and isn't. After
+`saga.ask_for` a person may refuse one whose key couldn't be closed: they have looked
+elsewhere. The wait holds even then.
 
 ### 3.7 Settings (`sagaschema`, a cfgx group)
 
@@ -357,11 +384,12 @@ of it is open. Until then its rows wait, staff are told, and a start logs it.
 server stopping before and after each write and inside the call; the database
 away; a call that is slow, breaks early, is never answered or is declined; the
 clock set ahead or back; the other side raising its time; and the sweep running
-at each of these points. Its other side, `sagatest.Remote`, keeps its own books
+at each of these points. Between any two of them time passes: a commit is
+acknowledged late, a question and its answer travel, a setting is lowered. Its other side, `sagatest.Remote`, keeps its own books
 by real time. After each order the test compares the two: what was done there is
 `Done` here, once; nothing given back here was done there; nothing is left open.
 
-The rules of §§3.3 to 3.5 were tried this way on two small models, not on code. Each
+The rules of §§3.3 to 3.5 were tried this way on three small models, not on code. Each
 rule was taken out in turn, and orders went wrong.
 
 - One process, 20,250 orders, none wrong. Without the write before the call: 4,320;
@@ -373,6 +401,11 @@ rule was taken out in turn, and orders went wrong.
   time without `Lag`: 2,556; `Within` in place of `Lag`: 720; a call that starts
   late: 276; believing "never heard of it" for ever: 1,248, and 2,856 if a known
   answer is asked for again as well.
+
+- Nothing is instant, 552,960 orders, none wrong. The question's time taken when its answer
+  comes: 24,570; `saga.ask_for` looked at when the question is sent: 15,840; today's
+  settings alone: 16,616; the mark taken once the write is acknowledged: 19,320; the
+  first sight counted from `begun`: 660.
 
 Not in them: `Close`, staff, and a database that is away. The two processes stay the
 first spike before building.
@@ -460,3 +493,20 @@ something that was done. The three choices of §9 stand. Changed:
 And found on the way: "never heard of it" is not believed after `saga.ask_for`, since
 the other side may have forgotten. The review's smaller points are in the text where
 they belong.
+
+### The second look (2026-12-27)
+
+Three more orders gave money back for a charge that was made. No part of the API
+changed for them.
+
+- **What they were:** a "never heard of it" that was sent before the end of `Lag` and
+  came after it; a setting lowered while a call was out; and a mark or a first sight
+  read at a moment that made the wait too short.
+- **What changed:** they were one mistake. The text named times and not whose clock
+  reads them, or when. §3.3 is now one rule with a table of its moments, and the row
+  stores the times that its call was promised.
+- **How they got in, and why nothing caught them:** the two models were written from
+  the text by the one who wrote it. In both a commit, a question and its answer took
+  no time and the settings never changed, so where the text was silent the model
+  filled in the right moment without anyone noticing. The third model gives each step
+  a length, and `sagatest` has to do the same (§3.9).

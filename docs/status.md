@@ -18,6 +18,10 @@ taken for you, what's next, and what's waiting on you.
   locked by you the same day. How they got in: the first model had one process,
   no other side that acts late or forgets, and a `Done` that never fails, so
   nothing tried them. A second model now does.
+- **A second look** the same day found three more, all of one kind: a time whose
+  clock, or whose moment, the text didn't name. §3.3 is one rule now, a call's
+  times are kept in its row, and the API is as you locked it. The models had missed
+  them because no step in them took time; a third one gives each step a length.
 - **Next:** the two additions, in their own repositories. The module itself
   comes later, after a spike with two overlapping processes.
 
