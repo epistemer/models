@@ -9,6 +9,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -620,21 +621,25 @@ func TestLargeSchema(t *testing.T) {
 		queries = append(queries, fmt.Sprintf(`{"name":"Query%d","cmd":":exec"}`, i))
 	}
 	in := request(t, "public", public(strings.Join(tables, ","), strings.Join(enums, ",")), strings.Join(queries, ","))
+	took := map[string]time.Duration{}
 	for _, g := range generators {
 		start := time.Now()
 		if files := genxtest.RenderParams(t, root, g, nil, in); len(files) != 1 {
 			t.Errorf("%s wrote %v", g, names(files))
 		}
-		took := time.Since(start)
-		t.Logf("%s: %v", g, took.Round(time.Millisecond))
-		if took > genxLimit/2 {
-			t.Errorf("%s took %v of genx's %v", g, took.Round(time.Second), genxLimit)
+		took[g] = time.Since(start)
+		t.Logf("%s: %v", g, took[g].Round(time.Millisecond))
+	}
+	// Against each other and not the clock, which the race detector and a busy
+	// machine stretch for all of them. views, the slowest, takes 2 to 3 times as
+	// long as the fastest; when it looked names up one by one it took 40 times.
+	fastest := slices.Min(slices.Collect(maps.Values(took)))
+	for g, d := range took {
+		if d > 8*fastest {
+			t.Errorf("%s took %v, %d times the fastest generator's %v", g, d.Round(time.Millisecond), d/fastest, fastest.Round(time.Millisecond))
 		}
 	}
 }
-
-// genxLimit is how long genx lets a generator run (its GeneratorTimeout).
-const genxLimit = 30 * time.Second
 
 // TestTablesRefusals: the cases of interface §6 that are tables' own. labels
 // refuses none of them.
