@@ -88,6 +88,31 @@ taken for you, what's next, and what's waiting on you.
   file ran. Each has a test now. Two more change nothing that a caller can see.
 - **Next:** Gemini's review, then the tag `migrate/v0.9.0`.
 
+## 2026-12-26: saga, a design for work outside the database
+
+- **Asked by you:** whether operations outside the database can say what to do
+  when they fail, in models.
+- **Landed:** [saga.md](saga.md), a design and no code: a nested module
+  `models/saga` for a call that must not be repeated, and for one that may be,
+  a job (`jobs.WhenFailed`, `messages.Deliver`: one addition to each).
+- **Locked by you the same day,** with the three choices of its §9: the home, one
+  operation at a time, and the two additions.
+- **Reviewed** by Gemini Neon on 2026-12-27: three ways to give money back for
+  something that was done, all in the text only, all fixed (§10). One optional field
+  is new, `Op.Lag`, with the setting `saga.lag` and three errors for staff (§3.6):
+  locked by you the same day. How they got in: the first model had one process,
+  no other side that acts late or forgets, and a `Done` that never fails, so
+  nothing tried them. A second model now does.
+- **A second look** the same day found three more, all of one kind: a time whose
+  clock, or whose moment, the text didn't name. §3.3 is one rule now, a call's
+  times are kept in its row, and the API is as you locked it. The models had missed
+  them because no step in them took time; a third one gives each step a length.
+- **A third look** on 2026-12-28 found two in what no model had: a key closed after
+  the other side forgot it, and a closed key that nobody was told of. Both are fixed
+  as rules (§§3.3, 3.6), and a fourth model has them. The API is as you locked it.
+- **Next:** the two additions, in their own repositories. The module itself
+  comes later, after a spike with two overlapping processes.
+
 ## 2026-12-25: a record of the migrations that ran (A13)
 
 - **Landed:** `ErrSkipped`, `Status.Skipped` and the table
