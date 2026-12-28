@@ -196,6 +196,11 @@ rule decides for every row, whoever asks and whichever process made the call:
 > at which the call could still act, and its answer **came** before the first moment
 > at which the other side may have forgotten.
 
+Two answers are made from not finding the call: `ErrAbsent`, and `Close`'s
+`Refused`, which closes a key that the other side doesn't know. A side that has
+forgotten a charge gives both. So the second half of the rule holds for `Close`
+too. The first half it doesn't need, since the call can't act on a closed key.
+
 Nothing here is instant: a commit is acknowledged later than it is made, a question
 travels, and an admin changes a setting in between. So each moment is read on the
 side that can only make saga wait longer:
@@ -207,8 +212,8 @@ side that can only make saga wait longer:
 | the call ends | when `Do` has returned; for another process no later than start + `Within`, as `Do`'s context does | |
 | the other side acts | no later than end + `Lag` | a request that the app stopped waiting for may lie in a queue there |
 | another process's first sight | **after** it has read the row as `called` or a later state, never as `begun` | by then the mark is behind it |
-| the question | when it is **sent** | "never heard of it" is as old as the question: the charge may be made while the answer travels |
-| too old | when the answer **came**, `saga.ask_for` after the call | the other side may have forgotten while the question travelled |
+| the question | **before** `Check` or `Close` is called | "never heard of it" is as old as the question: the charge may be made while the answer travels |
+| too old | when the answer **came**, `saga.ask_for` after the call | the other side may have forgotten while the question travelled. `Close` isn't called at all after it |
 
 From it follow the two waits before a question whose "never heard of it" counts:
 
@@ -232,8 +237,9 @@ And three rules on the times themselves:
   side keeps, so that a few minutes don't matter. After it the operation is stuck,
   whatever `saga.stuck_after` says, and a person decides.
 
-`ErrAbsent` alone is held to this. "It was done" and "it was refused" count whenever
-they come.
+"It was done", by whoever says it, and a refusal by `Do` or `Check` count whenever
+they come: the other side found the call. A side that calls an unknown key "refused"
+has to be read as `ErrAbsent`.
 
 Some sides can be made to promise that they never will: `Close` closes the call's
 key there. Where it is given, "never heard of it" is never believed by itself:
@@ -244,7 +250,8 @@ for the others, and the time alone decides. What `Close` answers:
 | Returned | It means | Then |
 |---|---|---|
 | `out, nil` | it was done after all | `Done` |
-| `saga.Refused(err)` | the key is closed, and it never will be | `Failed` |
+| `saga.Refused(err)`, before `saga.ask_for` | the key is closed, and it never will be | `Failed` |
+| `saga.Refused(err)`, later | it may have been done and forgotten | stuck, a person decides |
 | `saga.ErrCantClose` | this side has no closing. The row keeps it | §3.3's times decide |
 | any other error | unknown | ask later |
 
@@ -263,14 +270,17 @@ One table, `sagas`, whose SQL the package ships as `counter` does
 
 A `begun` row is left alone until `saga.step` after a sweep first saw it, since its
 `Run` may be about to start. If the sweep wins all the same, `Run` finds the row no
-longer `begun`, makes no call and returns the state that the row has.
+longer `begun`, makes no call and returns the state that the row has, `Unknown` for
+`answered`.
 
 The transaction after `Do` is tried again for `saga.step` when the database is
 away. After that `Run` returns `Unknown`, a log line names the operation, never what
 was answered, and the answer stays in memory: this process's sweeps go on trying to
-write it, over `called` and over an `unknown` that another process wrote meanwhile,
-and ask nobody. This is for "it was done" and "it was refused". Where `Do` gave no
-clear answer there is nothing to keep, and `Check` is asked. Only if the process stops too is the answer lost, and then `Check` is asked.
+write it, and ask nobody. This is for "it was done" and "it was refused". Where `Do`
+gave no clear answer only the time at which it returned is kept, for `Lag` (§3.3),
+and `Check` is asked. Each of these writes goes over `called` and over an `unknown`
+that another process wrote meanwhile. "It was done" that finds the row `failed`
+makes it stuck, and is never dropped. Only if the process stops too is the answer lost, and then `Check` is asked.
 
 - **In** is JSON, at most 4 KiB, and best an id. A field tagged `json:"-"` is there
   for `Do` in the process that began it and is never stored: a password, say. After
@@ -303,6 +313,10 @@ and the call isn't covered: its monotonic clock sleeps too.
 
 ### 3.6 Staff
 
+**No row stays open with nobody told.** Each sweep looks at every row that hasn't
+ended, whatever else it does with it: also one whose key is closed, one that isn't
+to be asked again for a day, and one of a kind that it can't handle.
+
 An operation is **stuck** when it is unknown for longer than `saga.stuck_after`,
 can't be asked about, has an answer that `Done` or `Failed` can't take, is still
 unknown after `saga.ask_for`, was done after it had been
@@ -329,16 +343,17 @@ state, err = Charge.Close(ctx, sagas, key)         // before a Refuse, where the
 | `failed` | `Ask` only: a success found now makes it stuck | `ErrOver`: the app corrects its record itself, with its own words | `ErrOver` |
 
 `Close` closes the key and writes that in the row. If it finds that the operation was
-done, `Done` runs, as after `Ask`. If the key is closed, sweeps leave the row alone and
-it waits for `Refuse`, so that `Failed` runs in the transaction of the person who
-decides. Until then it is on the staff's list as any other unknown one.
+done, `Done` runs, as after `Ask`. If the key is closed, sweeps ask nothing more and
+the row waits for `Refuse`, so that `Failed` runs in the transaction of the person who
+decides. Until then it becomes stuck in time as any other unknown one. Without an
+`Op.Close`, and after `saga.ask_for`, `Close` calls nobody and is `ErrCantClose`.
 
 `Settle` and `Refuse` run in the caller's transaction, with its audit line and
 whatever else it decides: a statement from the other side may settle hundreds at
 once. `Refuse` is `ErrTooEarly`, with the time left, while the operation may still
 happen (§3.3's wait), and `ErrOpen` where its key can be closed and isn't. After
-`saga.ask_for` a person may refuse one whose key couldn't be closed: they have looked
-elsewhere. The wait holds even then.
+`saga.ask_for` there is no `ErrOpen`: a key can't be closed any more, and the person
+has looked elsewhere. The wait holds even then.
 
 ### 3.7 Settings (`sagaschema`, a cfgx group)
 
@@ -346,7 +361,7 @@ elsewhere. The wait holds even then.
 |---|---|---|
 | `saga.within` | `30s` | how long `Do` may take, where `Op.Within` doesn't say |
 | `saga.lag` | `10m` | how long after that the other side may still act on it, where `Op.Lag` doesn't say |
-| `saga.within_most` | `24h` | a longer answer from `Op.Within` or `Op.Lag` is a mistake: nothing is sent |
+| `saga.within_most` | `24h` | a longer answer from `Op.Within` or `Op.Lag` is a mistake, and so is a `Within` of zero or a negative time: nothing is sent |
 | `saga.step` | `30s` | how long a short write is tried |
 | `saga.ask_after` | `1m, 2m, 5m, 10m, 30m` | the waits between the first questions |
 | `saga.ask_every`, `saga.ask_for` | `1h`, `24h` | then how often, and for how long. "Never heard of it" isn't believed later than that |
@@ -387,10 +402,10 @@ clock set ahead or back; the other side raising its time; and the sweep running
 at each of these points. Between any two of them time passes: a commit is
 acknowledged late, a question and its answer travel, a setting is lowered. Its other side, `sagatest.Remote`, keeps its own books
 by real time. After each order the test compares the two: what was done there is
-`Done` here, once; nothing given back here was done there; nothing is left open.
+`Done` here, once; nothing given back here was done there; nothing is left open that staff weren't told of.
 
-The rules of §§3.3 to 3.5 were tried this way on three small models, not on code. Each
-rule was taken out in turn, and orders went wrong.
+The rules of §§3.3 to 3.6 were tried this way on four small models, not on code.
+Each rule was taken out in turn, and orders went wrong.
 
 - One process, 20,250 orders, none wrong. Without the write before the call: 4,320;
   the computer's clock in place of real time: 453; counting from the row: 615; the
@@ -407,8 +422,12 @@ rule was taken out in turn, and orders went wrong.
   settings alone: 16,616; the mark taken once the write is acknowledged: 19,320; the
   first sight counted from `begun`: 660.
 
-Not in them: `Close`, staff, and a database that is away. The two processes stay the
-first spike before building.
+- `Close`, staff, and an other side that forgets, 64,800 orders, none wrong. A
+  closed key believed however late: 7,720; no word to staff about a closed key: 519;
+  none until the row is asked again: 14,339.
+
+Not in them: a database that is away, and all of these at once. The two processes
+stay the first spike before building.
 
 ## 4. Why not a job
 
@@ -510,3 +529,18 @@ changed for them.
   no time and the settings never changed, so where the text was silent the model
   filled in the right moment without anyone noticing. The third model gives each step
   a length, and `sagatest` has to do the same (§3.9).
+
+### The third look (2026-12-28)
+
+Two more, both in the parts that no model had yet. The API didn't change.
+
+- **`Close` could close a key that the other side had forgotten,** and that counted
+  as "it never will be", though the charge was made. The rule of §3.3 named the
+  answer `ErrAbsent` and not what makes it weak: that it comes from not finding the
+  call. It now holds for both answers of that kind.
+- **A row whose key staff had closed was left alone by the sweeps,** also by the part
+  that tells staff. If the person stopped there, nobody heard of it. Telling is now
+  apart from asking, and covers every row that hasn't ended.
+- **How they got in, and why nothing caught them:** the text said that `Close` and
+  staff weren't in the models, and nobody made the model. The fourth has them, and
+  checks "somebody was told" as well as the money.

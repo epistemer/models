@@ -107,6 +107,9 @@ taken for you, what's next, and what's waiting on you.
   clock, or whose moment, the text didn't name. §3.3 is one rule now, a call's
   times are kept in its row, and the API is as you locked it. The models had missed
   them because no step in them took time; a third one gives each step a length.
+- **A third look** on 2026-12-28 found two in what no model had: a key closed after
+  the other side forgot it, and a closed key that nobody was told of. Both are fixed
+  as rules (§§3.3, 3.6), and a fourth model has them. The API is as you locked it.
 - **Next:** the two additions, in their own repositories. The module itself
   comes later, after a spike with two overlapping processes.
 
